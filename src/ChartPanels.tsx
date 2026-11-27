@@ -436,7 +436,7 @@ function Plot({chart,onSelect,filters}:{chart:Chart;onSelect:(row:Point)=>void;f
         formatter={(val: unknown, name: unknown) => [display(val)+(chart.unit?chart.unit:''), chartColumnLabel(chart, String(name))]}
       />
     )}
-    {chart.series.map((series,i)=>lines||series==='cumulative'?<Line key={series} dataKey={series} name={series==='value'?chart.title:series} yAxisId={series==='cumulative'?'cumulative':0} type="linear" stroke={palette[i%palette.length]} strokeWidth={2} strokeDasharray={series==='Previous period'?'5 4':undefined} dot={{r:3}} connectNulls={false}/>:<Bar key={series} dataKey={series} name={series==='value'?chart.title:series} stackId={chart.stacked?'workload':undefined} fill={isOverallDaily?'#22c55e':palette[i%palette.length]} radius={horizontal?[0,3,3,0]:[3,3,0,0]} maxBarSize={42} shape={isOverallDaily?<AttendanceDailyBar />:undefined}>{chart.series.length===1&&!isOverallDaily&&chart.rows.map((_,j)=><Cell key={j} fill={palette[j%palette.length]}/>)}</Bar>)}
+    {chart.series.map((series,i)=>lines||series==='cumulative'?<Line key={series} dataKey={series} name={series==='value'?chart.title:series} yAxisId={series==='cumulative'?'cumulative':0} type="linear" stroke={palette[i%palette.length]} strokeWidth={2} strokeDasharray={series==='Previous period'?'5 4':undefined} dot={{r:3}} connectNulls={false}/>:<Bar key={series} dataKey={series} name={series==='value'?chart.title:series} stackId={chart.stacked?'workload':undefined} fill={isOverallDaily?'#22c55e':palette[i%palette.length]} radius={horizontal?[0,3,3,0]:[3,3,0,0]} maxBarSize={42} cursor="pointer" onClick={(data)=>{const payload=(data as {payload?:Point})?.payload;if(payload)onSelect(payload);}} shape={isOverallDaily?<AttendanceDailyBar />:undefined}>{chart.series.length===1&&!isOverallDaily&&chart.rows.map((_,j)=><Cell key={j} fill={palette[j%palette.length]}/>)}</Bar>)}
   </ComposedChart></ResponsiveContainer></div>;
 }
 function dynamicTitle(chart: Chart, view?: string, granularity?: string, breakdown?: string, metric?: string): string {
@@ -444,24 +444,24 @@ function dynamicTitle(chart: Chart, view?: string, granularity?: string, breakdo
   if (view === 'command') {
     if (chart.id === 'command-1' || chart.provider === 'attendance.weekly') {
       if (breakdown === 'batch') {
-        return `${interval} Batch-Wise Attendance Trend`;
+        return `${interval} Student Attendance Rate by Batch`;
       }
-      return `${interval} Student Attendance Trend`;
+      return `${interval} Student Attendance Rate`;
     }
     if (chart.id === 'command-2' || chart.provider === 'delivery.weekly') {
-      return 'On-Time Class Delivery Trend';
+      return 'Classes Started On Time (%)';
     }
     if (chart.id === 'command-3' || chart.provider === 'assessment.completion') {
-      return 'Assignment Completion Trend';
+      return 'Student Assignment Completion Rate';
     }
     if (chart.id === 'command-5' || chart.provider === 'support.sla') {
-      return 'Support Ticket SLA Compliance Trend';
+      return 'Support Tickets Resolved Within Target Time (%)';
     }
     if (chart.id === 'command-6' || chart.provider === 'support.open_resolved') {
-      return 'Student Issues: Logged vs Resolved Trend';
+      return 'Student Support Issues: Newly Reported vs Resolved';
     }
     if (chart.id === 'command-7' || chart.provider === 'tasks.overdue_trend') {
-      return 'Overdue Operational Tasks Trend';
+      return 'Overdue Operational Tasks Over Time';
     }
   }
   if (view === 'internship') {
@@ -469,154 +469,154 @@ function dynamicTitle(chart: Chart, view?: string, granularity?: string, breakdo
       return 'Intern Enrollment Status: Active vs Dropped';
     }
     if (chart.id === 'internship-2') {
-      return 'Intern Headcount by Batch';
+      return 'Number of Interns in Each Batch';
     }
     if (chart.id === 'internship-3' || chart.provider === 'internship.joined') {
       return chart.id === 'internship-9'
-        ? `${interval} Intern Onboarding Timeline`
-        : `${interval} Intern Onboarding Trend`;
+        ? `${interval} New Interns Joining Timeline`
+        : `${interval} New Interns Joining`;
     }
     if (chart.id === 'internship-4') {
-      return 'Academic Attendance Bands of Interns';
+      return 'Interns Grouped by Their Attendance Percentage';
     }
     if (chart.id === 'internship-5' || chart.id === 'internship-11' || chart.provider === 'internship.delivery_status') {
-      return 'Session Delivery Status Breakdown';
+      return 'Internship Class Delivery: Completed vs Missed vs Scheduled';
     }
     if (chart.id === 'internship-6') {
-      return 'Class Start Punctuality Breakdown';
+      return 'Internship Classes Started On Time vs Delayed';
     }
     if (chart.id === 'internship-7') {
       return 'Active vs Dropped Interns by Batch';
     }
     if (chart.id === 'internship-8') {
-      return 'Academic Attendance Distribution of Interns';
+      return 'Interns Grouped by Their Attendance Percentage';
     }
     if (chart.id === 'internship-9') {
-      return `${interval} Intern Onboarding Timeline`;
+      return `${interval} New Interns Joining`;
     }
     if (chart.id === 'internship-10' || chart.provider === 'internship.delivery_trend') {
-      return `${interval} Scheduled vs Completed Sessions`;
+      return `${interval} Internship Classes: Scheduled vs Completed`;
     }
     if (chart.id === 'internship-12' || chart.provider === 'internship.completion_by_batch') {
-      return 'Class Completion Rate by Batch';
+      return 'Percentage of Internship Classes Completed by Batch';
     }
     if (chart.id === 'internship-13' || chart.provider === 'internship.timing') {
-      return 'On-Time vs Delayed Delivery Breakdown';
+      return 'Internship Classes Started On Time vs Delayed';
     }
     if (chart.id === 'internship-14' || chart.provider === 'internship.subjects') {
-      return 'Internship Sessions by Subject';
+      return 'Number of Internship Classes Taught per Subject';
     }
     if (chart.id === 'internship-15' || chart.provider === 'internship.mentors') {
-      return 'Internship Sessions by Mentor';
+      return 'Number of Internship Classes Taught per Mentor';
     }
     if (chart.id === 'internship-18') {
-      return 'Company Placement Records Status';
+      return 'Student Placement Records by Company';
     }
     if (chart.id === 'internship-companies' || chart.provider === 'production.companies') {
-      return 'Student Placements by Company';
+      return 'Students Placed by Company';
     }
     if (chart.id === 'internship-16') {
-      return 'Internship Attendance Tracking Availability';
+      return 'Internship Attendance Tracking Coverage';
     }
     if (chart.id === 'internship-17') {
-      return 'Internship Assessments & Evaluations Availability';
+      return 'Internship Assessments & Evaluations Coverage';
     }
     if (chart.id === 'internship-19') {
-      return 'Internship Vivas & Milestone Reviews Availability';
+      return 'Internship Vivas & Milestone Reviews Coverage';
     }
   }
   if (view === 'attendance') {
     if (chart.id === 'attendance-overall' || chart.provider === 'attendance.overall_daily') {
-      return 'Daily Student Attendance Timeline';
+      return 'Daily Student Attendance Count Over Time';
     }
     if (chart.id === 'attendance-2' || chart.render_as === 'class_absences') {
-      return 'Class-Wise Daily Absence Breakdown';
+      return 'Daily Student Absences by Batch';
     }
     if (chart.id === 'attendance-1' || chart.provider === 'attendance.daily') {
       if (breakdown === 'batch') {
-        return 'Daily Batch-Wise Attendance Trend';
+        return 'Daily Student Attendance Percentage by Batch';
       }
-      return 'Daily Student Attendance Trend';
+      return 'Daily Student Attendance Percentage Trend';
     }
     if (chart.id === 'attendance-3' || chart.provider === 'attendance.weekly') {
       if (breakdown === 'batch') {
-        return 'Weekly Batch-Wise Attendance Trend';
+        return 'Weekly Student Attendance Percentage by Batch';
       }
-      return 'Weekly Student Attendance Trend';
+      return 'Weekly Student Attendance Percentage Trend';
     }
     if (chart.id === 'attendance-4' || chart.provider === 'attendance.heatmap') {
-      return 'Batch-Wise Weekly Attendance Heatmap';
+      return 'Weekly Attendance Rate Comparison Across Batches';
     }
     if (chart.id === 'attendance-5' || chart.provider === 'attendance.student_matrix') {
-      return 'Student-Level Daily Attendance Matrix';
+      return 'Individual Student Daily Attendance Record';
     }
   }
   if (view === 'sla') {
     if (chart.id === 'sla-1' || chart.provider === 'delivery.daily') {
-      return 'Daily Scheduled vs Completed Classes';
+      return 'Daily Classes: Scheduled vs Completed';
     }
     if (chart.id === 'sla-2' || chart.provider === 'delivery.daily_sla') {
-      return 'Daily On-Time Class Delivery Trend';
+      return 'Daily Percentage of Classes Started On Time';
     }
     if (chart.id === 'sla-3' || chart.provider === 'delivery.heatmap') {
-      return 'Day-Wise Weekly Class Punctuality Heatmap';
+      return 'Class Punctuality by Day and Week';
     }
     if (chart.id === 'sla-4' || chart.provider === 'delivery.slot') {
-      return 'Class Punctuality Rate by Time Slot';
+      return 'Percentage of Classes Started On Time by Time of Day';
     }
     if (chart.id === 'sla-5' || chart.provider === 'delivery.weekday') {
-      return 'Class Punctuality Rate by Day of Week';
+      return 'Percentage of Classes Started On Time by Day of Week';
     }
     if (chart.id === 'sla-6' || chart.provider === 'delivery.batch') {
-      return 'On-Time Class Delivery Rate by Batch';
+      return 'Percentage of Classes Started On Time by Batch';
     }
     if (chart.id === 'sla-7' || chart.provider === 'delivery.mentor') {
-      return 'On-Time Class Delivery Rate by Faculty';
+      return 'Percentage of Classes Started On Time by Faculty Member';
     }
     if (chart.id === 'sla-8' || chart.provider === 'delivery.subject_heatmap') {
-      return 'Subject-Wise Weekly Punctuality Heatmap';
+      return 'Class Completion Rate by Subject and Batch';
     }
   }
   if (view === 'mentors') {
     if (chart.id === 'mentors-1' || chart.provider === 'delivery.weekly') {
-      return 'Weekly Faculty On-Time Delivery Trend';
+      return 'Classes Completed vs Delayed by Faculty Member';
     }
     if (chart.id === 'mentors-2' || chart.provider === 'delivery.weekly_outcomes') {
-      return 'Weekly Class Delivery: Completed vs Delayed Starts';
+      return 'Weekly Classes: Completed On Time vs Delayed Starts';
     }
     if (chart.id === 'mentors-4' || chart.provider === 'feedback.ranking') {
-      return 'Average Student Feedback Rating by Faculty';
+      return 'Average Student Rating by Faculty Member (Out of 5)';
     }
     if (chart.id === 'mentors-5' || chart.provider === 'feedback.all') {
-      return 'Student Rating Distribution (1 to 5 Stars)';
+      return 'How Students Rated Their Classes (1 to 5 Stars)';
     }
   }
   if (view === 'assess') {
     if (chart.id === 'assess-1' || chart.provider === 'assessment.submission_trend') {
-      return 'Weekly Assignment Submission Timeline';
+      return 'Weekly Student Assignment Submissions';
     }
     if (chart.id === 'assess-2' || chart.provider === 'assessment.submission_status') {
-      return 'Overall Assignment Submission Breakdown';
+      return 'Overall Assignment Submission Status';
     }
     if (chart.id === 'assess-3' || chart.provider === 'assessment.subject_completion') {
       return 'Assignment Completion Rate by Subject';
     }
     if (chart.id === 'assess-4' || chart.provider === 'assessment.progress_heatmap') {
-      return 'Assignment Completion Matrix (Semester × Batch)';
+      return 'Assignment Completion Rate Across Semesters & Batches';
     }
   }
   if (view === 'calendar') {
     if (chart.id === 'calendar-1' || chart.provider === 'calendar.conflicts') {
-      return 'Timetable Schedule Overlap & Conflict Matrix';
+      return 'Overlapping Classes & Timetable Conflicts';
     }
     if (chart.id === 'calendar-2') {
-      return 'Unplanned Class Disruption Timeline';
+      return 'Unplanned Class Cancellations & Disruptions Over Time';
     }
     if (chart.id === 'calendar-3') {
-      return 'Class Disruption Impact by Batch';
+      return 'Batches Most Affected by Class Disruptions';
     }
     if (chart.id === 'calendar-4') {
-      return 'Class Disruption Root Causes';
+      return 'Main Reasons for Unplanned Class Disruptions';
     }
   }
   if (view === 'trends') {
@@ -624,67 +624,67 @@ function dynamicTitle(chart: Chart, view?: string, granularity?: string, breakdo
     if (chart.id === 'trends-1' || chart.provider === 'trends.series') {
       const metricSeriesTitles: Record<string, string> = {
         feedback: `${interval} Mentor Feedback Rating Trend`,
-        att: `${interval} Student Attendance Trend`,
-        ontime: `${interval} On-Time Class Delivery Trend`,
-        missed: `${interval} Missed-Class Rate Trend`,
-        assess: `${interval} Assignment Completion Trend`,
-        score: `${interval} Average Assessment Score Trend`,
-        slaIssue: `${interval} Support Ticket SLA Compliance Trend`,
-        taskOn: `${interval} Task On-Time Completion Trend`,
+        att: `${interval} Student Attendance Rate Trend`,
+        ontime: `${interval} Classes Started On Time (%) Trend`,
+        missed: `${interval} Missed Classes Rate Trend`,
+        assess: `${interval} Assignment Completion Rate Trend`,
+        score: `${interval} Average Student Score Trend`,
+        slaIssue: `${interval} Support Tickets Resolved On Time (%)`,
+        taskOn: `${interval} Tasks Completed On Time (%) Trend`,
       };
-      return metricSeriesTitles[m] || `${interval} Metric Performance Trend`;
+      return metricSeriesTitles[m] || `${interval} Performance Trend`;
     }
     if (chart.id === 'trends-2' || chart.provider === 'trends.batch') {
       const metricBatchTitles: Record<string, string> = {
         feedback: 'Mentor Feedback Rating by Batch',
         att: 'Student Attendance Rate by Batch',
-        ontime: 'On-Time Class Delivery Rate by Batch',
-        missed: 'Missed-Class Rate by Batch',
+        ontime: 'Classes Started On Time (%) by Batch',
+        missed: 'Missed Classes Rate by Batch',
         assess: 'Assignment Completion Rate by Batch',
-        score: 'Average Assessment Score by Batch',
-        slaIssue: 'Support SLA Compliance by Batch',
-        taskOn: 'Task On-Time Completion by Batch',
+        score: 'Average Student Score by Batch',
+        slaIssue: 'Support Tickets Resolved On Time by Batch',
+        taskOn: 'Tasks Completed On Time by Batch',
       };
-      return metricBatchTitles[m] || 'Ranking by Batch';
+      return metricBatchTitles[m] || 'Comparison by Batch';
     }
     if (chart.id === 'trends-3' || chart.provider === 'trends.mentor') {
       const metricMentorTitles: Record<string, string> = {
-        feedback: 'Mentor Feedback Rating by Faculty',
+        feedback: 'Mentor Feedback Rating by Faculty Member',
         att: 'Student Attendance Rate by Mentor',
-        ontime: 'On-Time Delivery Rate by Mentor',
+        ontime: 'Classes Started On Time (%) by Mentor',
         missed: 'Missed Class Sessions by Mentor',
         assess: 'Assignment Completion Rate by Mentor',
-        score: 'Average Assessment Score by Mentor',
-        slaIssue: 'Support SLA Compliance by Owner',
-        taskOn: 'Task On-Time Completion by Assignee',
+        score: 'Average Student Score by Mentor',
+        slaIssue: 'Support Tickets Resolved On Time by Staff',
+        taskOn: 'Tasks Completed On Time by Staff Member',
       };
-      return metricMentorTitles[m] || 'Ranking by Mentor';
+      return metricMentorTitles[m] || 'Comparison by Mentor';
     }
     if (chart.id === 'trends-4' || chart.provider === 'trends.subject') {
       const metricSubjectTitles: Record<string, string> = {
         feedback: 'Mentor Feedback Rating by Subject',
         att: 'Student Attendance Rate by Subject',
-        ontime: 'On-Time Delivery Rate by Subject',
+        ontime: 'Classes Started On Time (%) by Subject',
         missed: 'Missed Class Sessions by Subject',
         assess: 'Assignment Completion Rate by Subject',
-        score: 'Average Assessment Score by Subject',
-        slaIssue: 'Support SLA Compliance by Category',
-        taskOn: 'Task On-Time Completion by Category',
+        score: 'Average Student Score by Subject',
+        slaIssue: 'Support Tickets Resolved On Time by Category',
+        taskOn: 'Tasks Completed On Time by Category',
       };
-      return metricSubjectTitles[m] || 'Ranking by Subject';
+      return metricSubjectTitles[m] || 'Comparison by Subject';
     }
     if (chart.id === 'trends-5' || chart.provider === 'trends.heatmap') {
       const metricHeatmapTitles: Record<string, string> = {
-        feedback: 'Mentor Feedback Rating Heatmap (Batch × Timeline)',
-        att: 'Student Attendance Heatmap (Batch × Timeline)',
-        ontime: 'On-Time Delivery Heatmap (Batch × Timeline)',
-        missed: 'Missed-Class Rate Heatmap (Batch × Timeline)',
-        assess: 'Assignment Completion Heatmap (Batch × Timeline)',
-        score: 'Assessment Score Heatmap (Batch × Timeline)',
-        slaIssue: 'Support SLA Compliance Heatmap (Batch × Timeline)',
-        taskOn: 'Task Completion Heatmap (Batch × Timeline)',
+        feedback: 'Mentor Feedback Rating by Batch Over Time',
+        att: 'Student Attendance Rate by Batch Over Time',
+        ontime: 'Classes Started On Time (%) by Batch Over Time',
+        missed: 'Missed Classes Rate by Batch Over Time',
+        assess: 'Assignment Completion Rate by Batch Over Time',
+        score: 'Average Student Score by Batch Over Time',
+        slaIssue: 'Support Tickets Resolved On Time by Batch Over Time',
+        taskOn: 'Tasks Completed On Time by Batch Over Time',
       };
-      return metricHeatmapTitles[m] || 'Heatmap · Batch × Timeline';
+      return metricHeatmapTitles[m] || 'Batch Performance Over Time';
     }
   }
   return chart.title;

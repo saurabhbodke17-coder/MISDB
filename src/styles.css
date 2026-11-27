@@ -599,3 +599,92 @@
   background: rgba(234, 179, 8, 0.15);
   color: #facc15;
 }
+
+/* PDF Preview Modal & Attachment Pill Styling */
+.pdf-preview-modal {
+  width: min(1000px, 95vw);
+  height: min(850px, 92vh);
+  display: flex;
+  flex-direction: column;
+}
+.pdf-preview-modal .dialog-body {
+  padding: 0;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pdf-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--line);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pdf-preview-filename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdf-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pdf-preview-frame-container {
+  flex: 1;
+  min-height: 400px;
+  background: #323639;
+  position: relative;
+  display: flex;
+}
+.pdf-preview-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  flex: 1;
+}
+.pdf-preview-footer {
+  padding: 8px 16px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.attachment-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  background: rgba(36, 87, 214, 0.1);
+  border: 1px solid rgba(36, 87, 214, 0.25);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  max-width: 170px;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.attachment-pill-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachment-pill-btn:hover {
+  background: rgba(36, 87, 214, 0.18);
+  border-color: var(--accent);
+}

@@ -187,7 +187,7 @@ function DashboardView({ data, filters, onGo, onBatch: _onBatch, onDate }: { dat
   return <>
     <div className="kpi-grid">{data.kpis.map(k => <KpiCard key={k.key} kpi={k} onClick={() => onGo(k.module)} />)}</div>
     <div className="chart-controls"><span>Attendance interval</span><select aria-label="Overview attendance interval" value={granularity} onChange={e => setUserGranularity(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option></select><select aria-label="Attendance series" value={breakdown} onChange={e => setBreakdown(e.target.value)}><option value="institution">Institution-wide</option><option value="batch">By batch</option></select></div>
-    <ChartPanels view="command" tab="overview" filters={filters} granularity={granularity} breakdown={breakdown} onSelect={(chart, point) => { if (typeof point.name === 'string' && /^\d{4}-\d{2}-\d{2}/.test(point.name)) onDate(point.name.slice(0, 10)); else onGo(chart.source === 'support' ? 'tickets' : 'trends'); }} />
+    <ChartPanels view="command" tab="overview" filters={filters} granularity={granularity} breakdown={breakdown} onSelect={(chart, point) => { if (typeof point.name === 'string' && /^\d{4}-\d{2}-\d{2}/.test(point.name)) onDate(point.name.slice(0, 10)); else onGo(chart.source === 'support' ? 'experience' : 'trends'); }} />
     <Card title="Upcoming Operational Milestones · Next 7 Days" subtitle="Action items and deliverables due within seven days" action={<button className="icon-button" onClick={() => onGo('actions')} aria-label="Open action center"><ChevronDown size={16} /></button>}>
       {notifications.data?.length ? <div className="priority-list">{notifications.data.slice(0, 5).map(n => <button key={n.id} onClick={() => onGo('actions')}><span className="priority-date">{display(n.due_date)}</span><strong>{String(n.title)}</strong><Badge value={n.severity} /></button>)}</div> : <Empty title="Upcoming action data unavailable" message="Production has no mapped institutional action register with owners and deadlines." />}
     </Card>
@@ -628,6 +628,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               dashboard={dashboard.data}
               openRecord={openRecord}
               setToast={setToast}
+              user={user}
               onHeatSelect={(batch, date) => {
                 const end = new Date(`${date}T00:00:00`);
                 end.setDate(end.getDate() + 6);
@@ -655,7 +656,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   );
 }
 
-function ModuleView({module,selectedTab,setTab,filters,options,dashboard,openRecord,setToast,onHeatSelect}: {module:Module;selectedTab:number;setTab:(i:number)=>void;filters:Filters;options?:Options;dashboard?:Dashboard;openRecord:(s:string,r:Row)=>void;setToast:(s:string)=>void;onHeatSelect:(batch:string,date:string)=>void}) {
+function ModuleView({module,selectedTab,setTab,filters,options,dashboard,openRecord,setToast,user,onHeatSelect}: {module:Module;selectedTab:number;setTab:(i:number)=>void;filters:Filters;options?:Options;dashboard?:Dashboard;openRecord:(s:string,r:Row)=>void;setToast:(s:string)=>void;user?:User;onHeatSelect:(batch:string,date:string)=>void}) {
   const tab=module.tabs[selectedTab]||module.tabs[0];
   const [metric,setMetric]=useState('feedback');const [granularity,setGranularity]=useState('weekly');const [selection,setSelection]=useState('');const [breakdown,setBreakdown]=useState('institution');
 
@@ -764,7 +765,7 @@ function ModuleView({module,selectedTab,setTab,filters,options,dashboard,openRec
     ) : module.id==='attendance'&&tab?.id==='risk' ? (
       <StudentsAtRiskView filters={filters} onOpen={openRecord} setToast={setToast} />
     ) : module.id==='academic' ? (
-      <AcademicPerformanceView filters={filters} activeTab={tab?.id || 'overview'} onOpen={openRecord} setToast={setToast} />
+      <AcademicPerformanceView filters={filters} activeTab={tab?.id || 'overview'} onOpen={openRecord} setToast={setToast} user={user} />
     ) : (
       <>
         {module.id==='attendance'&&['daily','weekly'].includes(tab?.id||'')&&<div className="chart-controls"><label>Attendance series <select value={breakdown} onChange={e=>setBreakdown(e.target.value)}><option value="institution">Institution-wide</option><option value="batch">By batch</option></select></label></div>}

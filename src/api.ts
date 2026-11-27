@@ -1,5 +1,5 @@
 export type Row = Record<string, unknown> & { id: string };
-export type User = { id: string; username: string; display_name: string; role: 'admin' | 'operator' | 'viewer' };
+export type User = { id: string; username: string; display_name: string; role: 'superadmin' | 'admin' | 'operator' | 'viewer' };
 export type Filters = { from_date: string; to_date: string; batch_id: string; specialization_id: string; semester_id: string; graduation_year_id: string; mentor_id: string };
 export type Option = { id: string; name: string; specialization_id?: string; graduation_year_id?: string; semester_ids?: string[] };
 export type MetricSettings = { attendance_target: number; delivery_target: number; completion_target: number; late_tolerance: number; risk_attendance: number; pass_mark: number; sla_target: number; task_target: number; late_counts_present: boolean };
