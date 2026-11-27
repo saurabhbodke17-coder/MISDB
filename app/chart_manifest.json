@@ -43,7 +43,7 @@
         {
           "id": "internship-2",
           "tab": "overview",
-          "title": "Intern Headcount by Batch",
+          "title": "Number of Interns in Each Batch",
           "type": "bar",
           "provider": "internship.batch_strength",
           "reason": null,
@@ -52,7 +52,7 @@
         {
           "id": "internship-3",
           "tab": "overview",
-          "title": "Weekly Intern Onboarding Trend",
+          "title": "New Interns Joining Each Week",
           "type": "line",
           "provider": "internship.joined",
           "reason": null,
@@ -61,7 +61,7 @@
         {
           "id": "internship-4",
           "tab": "overview",
-          "title": "Academic Attendance Bands of Interns",
+          "title": "Interns Grouped by Their Attendance Percentage",
           "type": "hbar",
           "provider": "internship.attendance_band",
           "reason": null,
@@ -70,7 +70,7 @@
         {
           "id": "internship-5",
           "tab": "overview",
-          "title": "Session Delivery Status Breakdown",
+          "title": "Internship Class Delivery: Completed vs Missed vs Scheduled",
           "type": "stacked",
           "provider": "internship.delivery_status",
           "reason": null,
@@ -79,7 +79,7 @@
         {
           "id": "internship-6",
           "tab": "overview",
-          "title": "Class Start Punctuality Breakdown",
+          "title": "Internship Classes Started On Time vs Delayed",
           "type": "stacked",
           "provider": "internship.timing",
           "reason": null,
@@ -97,7 +97,7 @@
         {
           "id": "internship-8",
           "tab": "students",
-          "title": "Academic Attendance Distribution of Interns",
+          "title": "Interns Grouped by Their Attendance Percentage",
           "type": "hbar",
           "provider": "internship.attendance_band",
           "reason": null,
@@ -106,7 +106,7 @@
         {
           "id": "internship-9",
           "tab": "students",
-          "title": "Weekly Intern Onboarding Timeline",
+          "title": "New Interns Joining Each Week",
           "type": "line",
           "provider": "internship.joined",
           "reason": null,
@@ -115,7 +115,7 @@
         {
           "id": "internship-10",
           "tab": "delivery",
-          "title": "Weekly Scheduled vs Completed Sessions",
+          "title": "Weekly Internship Classes: Scheduled vs Completed",
           "type": "line",
           "provider": "internship.delivery_trend",
           "reason": null,
@@ -124,7 +124,7 @@
         {
           "id": "internship-11",
           "tab": "delivery",
-          "title": "Session Delivery Status Breakdown",
+          "title": "Internship Class Delivery: Completed vs Missed vs Scheduled",
           "type": "stacked",
           "provider": "internship.delivery_status",
           "reason": null,
@@ -133,7 +133,7 @@
         {
           "id": "internship-12",
           "tab": "delivery",
-          "title": "Class Completion Rate by Batch",
+          "title": "Percentage of Internship Classes Completed by Batch",
           "type": "hbar",
           "provider": "internship.completion_by_batch",
           "reason": null,
@@ -142,7 +142,7 @@
         {
           "id": "internship-13",
           "tab": "delivery",
-          "title": "On-Time vs Delayed Delivery Breakdown",
+          "title": "Internship Classes Started On Time vs Delayed",
           "type": "stacked",
           "provider": "internship.timing",
           "reason": null,
@@ -151,7 +151,7 @@
         {
           "id": "internship-14",
           "tab": "delivery",
-          "title": "Internship Sessions by Subject",
+          "title": "Number of Internship Classes Taught per Subject",
           "type": "hbar",
           "provider": "internship.subjects",
           "reason": null,
@@ -160,7 +160,7 @@
         {
           "id": "internship-15",
           "tab": "delivery",
-          "title": "Internship Sessions by Mentor",
+          "title": "Number of Internship Classes Taught per Mentor",
           "type": "hbar",
           "provider": "internship.mentors",
           "reason": null,
@@ -169,7 +169,7 @@
         {
           "id": "internship-16",
           "tab": "coverage",
-          "title": "Internship Attendance Tracking Availability",
+          "title": "Internship Attendance Tracking Coverage",
           "type": "bar",
           "provider": null,
           "reason": "The connected production source contains no attendance records against internship-batch sessions. Academic attendance is shown only as contextual evidence for the same students.",
@@ -178,7 +178,7 @@
         {
           "id": "internship-17",
           "tab": "coverage",
-          "title": "Internship Assessments & Evaluations Availability",
+          "title": "Internship Assessments & Evaluations Coverage",
           "type": "bar",
           "provider": null,
           "reason": "No assignments, submissions or graded evaluations are linked to internship batches in the connected production source.",
@@ -187,7 +187,7 @@
         {
           "id": "internship-18",
           "tab": "coverage",
-          "title": "Company Placement Records Status",
+          "title": "Student Placement Records by Company",
           "type": "bar",
           "provider": "production.companies",
           "reason": null,
@@ -196,7 +196,7 @@
         {
           "id": "internship-19",
           "tab": "coverage",
-          "title": "Internship Vivas & Milestone Reviews Availability",
+          "title": "Internship Vivas & Milestone Reviews Coverage",
           "type": "bar",
           "provider": null,
           "reason": "Internship-specific reviews are not linked to these placements. Production OJT evaluations are available separately under OJT & Industry Projects \u2192 Reviews & vivas.",
@@ -205,7 +205,7 @@
         {
           "id": "internship-companies",
           "tab": "placements",
-          "title": "Student Placements by Company",
+          "title": "Students Placed by Company",
           "type": "hbar",
           "provider": "production.companies",
           "source": "internship_placements",
@@ -236,7 +236,7 @@
         {
           "id": "exceptions-1",
           "tab": "list",
-          "title": "By area",
+          "title": "Data Quality Issues Grouped by Department",
           "type": "hbar",
           "provider": "quality.area",
           "reason": null,
@@ -245,7 +245,7 @@
         {
           "id": "exceptions-2",
           "tab": "list",
-          "title": "Exceptions by severity",
+          "title": "Data & Risk Issues by Severity Level",
           "type": "stacked",
           "provider": "quality.severity",
           "reason": null,
@@ -254,7 +254,7 @@
         {
           "id": "exceptions-3",
           "tab": "students",
-          "title": "Flags by rule",
+          "title": "Number of Students Flagged by At-Risk Rules",
           "type": "hbar",
           "provider": "risk.rules",
           "reason": null,
@@ -290,16 +290,16 @@
           "source": "students"
         },
         {
-          "id": "interv",
-          "label": "Intervention tracker",
-          "source": "interventions"
+          "id": "student_subject",
+          "label": "Student Subjectwise Attendance",
+          "source": "student_subject_attendance"
         }
       ],
       "charts": [
         {
           "id": "attendance-overall",
           "tab": "overall",
-          "title": "Daily Student Attendance Timeline",
+          "title": "Daily Student Attendance Count Over Time",
           "type": "bar",
           "provider": "attendance.overall_daily",
           "reason": null,
@@ -308,7 +308,7 @@
         {
           "id": "attendance-2",
           "tab": "daily",
-          "title": "Class-Wise Daily Absence Breakdown",
+          "title": "Daily Student Absences by Batch",
           "type": "bar",
           "provider": "attendance.absences",
           "reason": null,
@@ -317,7 +317,7 @@
         {
           "id": "attendance-1",
           "tab": "daily",
-          "title": "Daily Student Attendance Trend",
+          "title": "Daily Student Attendance Percentage Trend",
           "type": "line",
           "provider": "attendance.daily",
           "reason": null,
@@ -326,7 +326,7 @@
         {
           "id": "attendance-3",
           "tab": "weekly",
-          "title": "Weekly Student Attendance Trend",
+          "title": "Weekly Student Attendance Percentage Trend",
           "type": "line",
           "provider": "attendance.weekly",
           "reason": null,
@@ -335,7 +335,7 @@
         {
           "id": "attendance-4",
           "tab": "weekly",
-          "title": "Batch-Wise Weekly Attendance Heatmap",
+          "title": "Weekly Attendance Rate Comparison Across Batches",
           "type": "heatmap",
           "provider": "attendance.heatmap",
           "reason": null,
@@ -344,11 +344,29 @@
         {
           "id": "attendance-5",
           "tab": "matrix",
-          "title": "Student-Level Daily Attendance Matrix",
+          "title": "Individual Student Daily Attendance Record",
           "type": "heatmap",
           "provider": "attendance.student_matrix",
           "reason": null,
           "source": "students"
+        },
+        {
+          "id": "attendance-ss-1",
+          "tab": "student_subject",
+          "title": "2025-2029 Attendance by Percentage Bucket",
+          "type": "bar",
+          "provider": "attendance.student_subject_buckets",
+          "reason": null,
+          "source": "student_subject_attendance"
+        },
+        {
+          "id": "attendance-ss-2",
+          "tab": "student_subject",
+          "title": "2025-2029 Average Attendance Rate by Subject",
+          "type": "hbar",
+          "provider": "attendance.student_subject_avg",
+          "reason": null,
+          "source": "student_subject_attendance"
         }
       ]
     },
@@ -389,7 +407,7 @@
         {
           "id": "sla-1",
           "tab": "daily",
-          "title": "Daily Scheduled vs Completed Classes",
+          "title": "Daily Classes: Scheduled vs Completed",
           "type": "bar",
           "provider": "delivery.daily",
           "reason": null,
@@ -398,7 +416,7 @@
         {
           "id": "sla-2",
           "tab": "daily",
-          "title": "Daily On-Time Class Delivery Trend",
+          "title": "Daily Percentage of Classes Started On Time",
           "type": "line",
           "provider": "delivery.daily_sla",
           "reason": null,
@@ -407,7 +425,7 @@
         {
           "id": "sla-3",
           "tab": "timetable",
-          "title": "Day-Wise Weekly Class Punctuality Heatmap",
+          "title": "Class Punctuality by Day and Week",
           "type": "heatmap",
           "provider": "delivery.heatmap",
           "reason": null,
@@ -416,7 +434,7 @@
         {
           "id": "sla-4",
           "tab": "timetable",
-          "title": "Class Punctuality Rate by Time Slot",
+          "title": "Percentage of Classes Started On Time by Time of Day",
           "type": "hbar",
           "provider": "delivery.slot",
           "reason": null,
@@ -425,7 +443,7 @@
         {
           "id": "sla-5",
           "tab": "timetable",
-          "title": "Class Punctuality Rate by Day of Week",
+          "title": "Percentage of Classes Started On Time by Day of Week",
           "type": "hbar",
           "provider": "delivery.weekday",
           "reason": null,
@@ -434,7 +452,7 @@
         {
           "id": "sla-6",
           "tab": "batch",
-          "title": "On-Time Class Delivery Rate by Batch",
+          "title": "Percentage of Classes Started On Time by Batch",
           "type": "hbar",
           "provider": "delivery.batch",
           "reason": null,
@@ -443,7 +461,7 @@
         {
           "id": "sla-7",
           "tab": "mentor",
-          "title": "On-Time Class Delivery Rate by Faculty",
+          "title": "Percentage of Classes Started On Time by Faculty Member",
           "type": "hbar",
           "provider": "delivery.mentor",
           "reason": null,
@@ -452,7 +470,7 @@
         {
           "id": "sla-8",
           "tab": "subject",
-          "title": "Subject-Wise Weekly Punctuality Heatmap",
+          "title": "Class Completion Rate by Subject and Batch",
           "type": "heatmap",
           "provider": "delivery.subject_heatmap",
           "reason": null,
@@ -507,7 +525,7 @@
         {
           "id": "mentors-1",
           "tab": "trend",
-          "title": "Weekly Faculty On-Time Delivery Trend",
+          "title": "Classes Completed vs Delayed by Faculty Member",
           "type": "line",
           "provider": "delivery.weekly",
           "reason": null,
@@ -516,7 +534,7 @@
         {
           "id": "mentors-2",
           "tab": "trend",
-          "title": "Weekly Class Delivery: Completed vs Delayed Starts",
+          "title": "Weekly Classes: Completed On Time vs Delayed Starts",
           "type": "bar",
           "provider": "delivery.weekly_outcomes",
           "reason": null,
@@ -525,7 +543,7 @@
         {
           "id": "mentors-4",
           "tab": "feedback",
-          "title": "Average Student Feedback Rating by Faculty",
+          "title": "Average Student Rating by Faculty Member (Out of 5)",
           "type": "hbar",
           "provider": "feedback.ranking",
           "reason": null,
@@ -535,7 +553,7 @@
         {
           "id": "mentors-5",
           "tab": "feedback",
-          "title": "Student Rating Distribution (1 to 5 Stars)",
+          "title": "How Students Rated Their Classes (1 to 5 Stars)",
           "type": "bar",
           "provider": "feedback.all",
           "reason": null,
@@ -595,7 +613,7 @@
         {
           "id": "operations-1",
           "tab": "planned",
-          "title": "Planned vs completed milestones, by process",
+          "title": "Planned vs Completed Tasks by Process",
           "type": "bar",
           "provider": null,
           "reason": "The connected production source has no operational process definitions, ordered stages, dependencies or historical milestone plans. New tasks alone do not establish a process bottleneck or critical path.",
@@ -604,7 +622,7 @@
         {
           "id": "operations-2",
           "tab": "trend",
-          "title": "On-time task completion trend",
+          "title": "Weekly Percentage of Tasks Completed On Time",
           "type": "line",
           "provider": "tasks.on_time",
           "reason": null,
@@ -613,7 +631,7 @@
         {
           "id": "operations-3",
           "tab": "trend",
-          "title": "Tasks due vs completed on time, per week",
+          "title": "Weekly Tasks Due vs Completed On Time",
           "type": "bar",
           "provider": "tasks.due_completed",
           "reason": null,
@@ -622,7 +640,7 @@
         {
           "id": "operations-4",
           "tab": "overdue",
-          "title": "Overdue tasks by function",
+          "title": "Overdue Tasks by Department",
           "type": "bar",
           "provider": "tasks.overdue_function",
           "reason": null,
@@ -631,7 +649,7 @@
         {
           "id": "operations-5",
           "tab": "overdue",
-          "title": "Overdue tasks by owner",
+          "title": "Overdue Tasks by Assigned Staff Member",
           "type": "hbar",
           "provider": "tasks.overdue_owner",
           "reason": null,
@@ -640,7 +658,7 @@
         {
           "id": "operations-6",
           "tab": "aging",
-          "title": "Delay aging buckets",
+          "title": "How Long Overdue Tasks Have Been Delayed",
           "type": "bar",
           "provider": "tasks.aging",
           "reason": null,
@@ -649,7 +667,7 @@
         {
           "id": "operations-7",
           "tab": "aging",
-          "title": "Escalation levels",
+          "title": "Tasks Escalated by Urgency Level",
           "type": "hbar",
           "provider": "tasks.escalation",
           "reason": null,
@@ -658,7 +676,7 @@
         {
           "id": "operations-8",
           "tab": "funnel",
-          "title": "Process bottleneck funnel",
+          "title": "Task Progress Pipeline: From Start to Completion",
           "type": "funnel",
           "provider": null,
           "reason": "The connected production source has no operational process definitions, ordered stages, dependencies or historical milestone plans. New tasks alone do not establish a process bottleneck or critical path.",
@@ -667,7 +685,7 @@
         {
           "id": "operations-9",
           "tab": "funnel",
-          "title": "Where work is stuck",
+          "title": "Tasks Currently Stuck or Blocked by Stage",
           "type": "hbar",
           "provider": null,
           "reason": "The connected production source has no operational process definitions, ordered stages, dependencies or historical milestone plans. New tasks alone do not establish a process bottleneck or critical path.",
@@ -676,7 +694,7 @@
         {
           "id": "operations-10",
           "tab": "gantt",
-          "title": "Milestone timeline",
+          "title": "Project & Task Milestone Schedule",
           "type": "gantt",
           "provider": "tasks.gantt",
           "reason": null,
@@ -700,18 +718,13 @@
           "id": "source",
           "label": "By source",
           "source": "data_quality"
-        },
-        {
-          "id": "log",
-          "label": "Correction log",
-          "source": "corrections"
         }
       ],
       "charts": [
         {
           "id": "dq-1",
           "tab": "pareto",
-          "title": "Pareto of error categories",
+          "title": "Most Common Data Quality Errors (Highest First)",
           "type": "pareto",
           "provider": "quality.pareto",
           "reason": null,
@@ -720,7 +733,7 @@
         {
           "id": "dq-2",
           "tab": "pareto",
-          "title": "Repeat errors by category and source",
+          "title": "Repeated Data Errors by Category and Source",
           "type": "hbar",
           "provider": null,
           "reason": "No repeated-audit history or recurrence identifiers were supplied. Current findings cannot establish repeat errors.",
@@ -729,7 +742,7 @@
         {
           "id": "dq-3",
           "tab": "trend",
-          "title": "Weekly error rate",
+          "title": "Weekly Data Error Rate Trend",
           "type": "line",
           "provider": null,
           "reason": "No audit samples, records-checked denominators or first-pass acceptance history exist in the connected source. An error count is not an error rate.",
@@ -738,7 +751,7 @@
         {
           "id": "dq-4",
           "tab": "trend",
-          "title": "Weekly first-time-right",
+          "title": "Weekly Records Entered Correctly the First Time (%)",
           "type": "line",
           "provider": null,
           "reason": "No audit samples, records-checked denominators or first-pass acceptance history exist in the connected source. An error count is not an error rate.",
@@ -747,7 +760,7 @@
         {
           "id": "dq-5",
           "tab": "source",
-          "title": "Error rate by source system",
+          "title": "Data Error Rate by Source System",
           "type": "hbar",
           "provider": null,
           "reason": "No audit samples, records-checked denominators or first-pass acceptance history exist in the connected source. An error count is not an error rate.",
@@ -756,91 +769,105 @@
       ]
     },
     "tech": {
+      "name": "Technology & Platform Health",
       "tabs": [
         {
-          "id": "overview",
-          "label": "System health",
-          "source": null,
-          "missing": "This view requires source records not supplied in the LMS dump."
+          "id": "live",
+          "label": "Live classes & recordings",
+          "source": "tech_live_sessions",
+          "missing": null
         },
         {
-          "id": "incidents",
-          "label": "Incident log",
-          "source": "incidents"
+          "id": "auth",
+          "label": "Login & security",
+          "source": "tech_auth_sessions",
+          "missing": null
         },
         {
-          "id": "integrations",
-          "label": "Integrations",
-          "source": null,
-          "missing": "This view requires source records not supplied in the LMS dump."
+          "id": "otp",
+          "label": "OTP & verification",
+          "source": "tech_otp",
+          "missing": null
         },
         {
-          "id": "releases",
-          "label": "Releases & bugs",
-          "source": null,
-          "missing": "This view requires source records not supplied in the LMS dump."
-        },
-        {
-          "id": "drill",
-          "label": "System drill-down",
-          "source": null,
-          "missing": "This view requires source records not supplied in the LMS dump."
+          "id": "devices",
+          "label": "User devices",
+          "source": "tech_devices",
+          "missing": null
         }
       ],
       "charts": [
         {
-          "id": "tech-1",
-          "tab": "overview",
-          "title": "Service availability trend",
+          "id": "tech-live-1",
+          "tab": "live",
+          "title": "Live Class Session Status (Ended vs Live vs Scheduled)",
+          "type": "bar",
+          "provider": "tech.live_status",
+          "reason": null,
+          "source": "tech_live_sessions"
+        },
+        {
+          "id": "tech-live-2",
+          "tab": "live",
+          "title": "Class Recording Availability (Recorded vs Missing)",
+          "type": "bar",
+          "provider": "tech.recording_coverage",
+          "reason": null,
+          "source": "tech_live_sessions"
+        },
+        {
+          "id": "tech-auth-1",
+          "tab": "auth",
+          "title": "Login Session Outcomes & Security Alerts",
+          "type": "bar",
+          "provider": "tech.auth_outcomes",
+          "reason": null,
+          "source": "tech_auth_sessions"
+        },
+        {
+          "id": "tech-auth-2",
+          "tab": "auth",
+          "title": "Daily User Logins & Session Activity",
           "type": "line",
-          "provider": null,
-          "reason": "No timestamped service uptime or monitoring samples.",
-          "source": null
+          "provider": "tech.auth_daily",
+          "reason": null,
+          "source": "tech_auth_sessions"
         },
         {
-          "id": "tech-2",
-          "tab": "overview",
-          "title": "System availability sparklines",
-          "type": "spark",
-          "provider": null,
-          "reason": "No per-system availability samples.",
-          "source": null
+          "id": "tech-otp-1",
+          "tab": "otp",
+          "title": "OTP Verification Success vs Expired / Unused",
+          "type": "bar",
+          "provider": "tech.otp_status",
+          "reason": null,
+          "source": "tech_otp"
         },
         {
-          "id": "tech-3",
-          "tab": "integrations",
-          "title": "Integration success rate by week",
+          "id": "tech-otp-2",
+          "tab": "otp",
+          "title": "Daily OTP Verification Volume",
           "type": "line",
-          "provider": null,
-          "reason": "No integration transaction outcomes or valid-transaction denominator.",
-          "source": null
+          "provider": "tech.otp_daily",
+          "reason": null,
+          "source": "tech_otp"
         },
         {
-          "id": "tech-4",
-          "tab": "integrations",
-          "title": "Success rate in period",
-          "type": "hbar",
-          "provider": null,
-          "reason": "No integration transaction outcomes or valid-transaction denominator.",
-          "source": null
+          "id": "tech-dev-1",
+          "tab": "devices",
+          "title": "Registered User Devices by Platform (Android vs iOS)",
+          "type": "bar",
+          "provider": "tech.device_platform",
+          "reason": null,
+          "source": "tech_devices"
         },
         {
-          "id": "tech-5",
-          "tab": "releases",
-          "title": "Release status distribution",
-          "type": "stacked",
-          "provider": null,
-          "reason": "No releases or software defect lifecycle records.",
-          "source": null
-        },
-        {
-          "id": "tech-6",
-          "tab": "drill",
-          "title": "System \u00b7 daily availability",
-          "type": "line",
-          "provider": null,
-          "reason": "No per-system daily uptime telemetry.",
-          "source": null
+          "id": "tech-dev-2",
+          "tab": "devices",
+          "title": "Push Notification Readiness Across Devices",
+          "type": "bar",
+          "provider": "tech.device_push",
+          "reason": null,
+          "source": "tech_devices"
         }
       ]
     },
@@ -871,7 +898,7 @@
         {
           "id": "experience-1",
           "tab": "student",
-          "title": "Communication volume by channel",
+          "title": "Student Announcements Sent by Channel",
           "type": "bar",
           "provider": "communications.student",
           "reason": null,
@@ -880,7 +907,7 @@
         {
           "id": "experience-2",
           "tab": "student",
-          "title": "Weekly volume and acknowledgement",
+          "title": "Weekly Student Announcements Published",
           "type": "line",
           "provider": "communications.weekly_student",
           "reason": null,
@@ -889,7 +916,7 @@
         {
           "id": "experience-3",
           "tab": "parent",
-          "title": "Communication volume by channel",
+          "title": "Parent Callback Requests by Current Status",
           "type": "bar",
           "provider": "communications.parent",
           "reason": null,
@@ -898,7 +925,7 @@
         {
           "id": "experience-4",
           "tab": "parent",
-          "title": "Weekly volume and acknowledgement",
+          "title": "Weekly Parent Callback Requests Received",
           "type": "line",
           "provider": "communications.weekly_parent",
           "reason": null,
@@ -907,7 +934,7 @@
         {
           "id": "experience-5",
           "tab": "sat",
-          "title": "Satisfaction trend",
+          "title": "Weekly Student Session Satisfaction Rating",
           "type": "line",
           "provider": "feedback.trend",
           "reason": null,
@@ -916,7 +943,7 @@
         {
           "id": "experience-6",
           "tab": "sat",
-          "title": "Common feedback themes",
+          "title": "Most Common Topics in Student Feedback",
           "type": "hbar",
           "provider": null,
           "reason": "The connected source contains question-level responses, not validated feedback-theme classifications. Free-text themes are not fabricated.",
@@ -925,7 +952,7 @@
         {
           "id": "experience-7",
           "tab": "resolution",
-          "title": "Student concerns by category",
+          "title": "Student Concerns Raised by Topic Category",
           "type": "hbar",
           "provider": "production.concern_category",
           "reason": null,
@@ -934,7 +961,7 @@
         {
           "id": "experience-8",
           "tab": "resolution",
-          "title": "Student concerns raised by week",
+          "title": "Weekly Trend of Student Concerns Raised",
           "type": "line",
           "provider": "production.concern_weekly",
           "reason": null,
@@ -969,7 +996,7 @@
         {
           "id": "tickets-1",
           "tab": "analytics",
-          "title": "Student concerns by category",
+          "title": "Student Concerns Raised by Topic Category",
           "type": "hbar",
           "provider": "production.concern_category",
           "reason": null,
@@ -978,7 +1005,7 @@
         {
           "id": "tickets-2",
           "tab": "analytics",
-          "title": "Student concerns raised by week",
+          "title": "Weekly Trend of Student Concerns Raised",
           "type": "line",
           "provider": "production.concern_weekly",
           "reason": null,
@@ -987,7 +1014,7 @@
         {
           "id": "tickets-3",
           "tab": "analytics",
-          "title": "Open tickets by category",
+          "title": "Open Student Support Tickets by Category",
           "type": "hbar",
           "provider": "support.open_category",
           "reason": null,
@@ -996,7 +1023,7 @@
         {
           "id": "tickets-4",
           "tab": "analytics",
-          "title": "Aging buckets",
+          "title": "How Long Support Tickets Have Been Open",
           "type": "bar",
           "provider": "support.aging",
           "reason": null,
@@ -1005,7 +1032,7 @@
         {
           "id": "tickets-5",
           "tab": "analytics",
-          "title": "Open tickets by batch",
+          "title": "Open Student Support Tickets by Batch",
           "type": "hbar",
           "provider": "support.batch",
           "reason": null,
@@ -1014,7 +1041,7 @@
         {
           "id": "tickets-6",
           "tab": "analytics",
-          "title": "Open tickets by owner",
+          "title": "Open Student Support Tickets by Assigned Staff",
           "type": "hbar",
           "provider": "support.owner",
           "reason": null,
@@ -1038,23 +1065,13 @@
           "id": "disruptions",
           "label": "Disruptions",
           "source": "sessions"
-        },
-        {
-          "id": "makeup",
-          "label": "Make-up tracker",
-          "source": "actions"
-        },
-        {
-          "id": "risk",
-          "label": "Deadline risk",
-          "source": "calendar"
         }
       ],
       "charts": [
         {
           "id": "calendar-1",
           "tab": "conflicts",
-          "title": "Timetable Schedule Overlap & Conflict Matrix",
+          "title": "Overlapping Classes & Timetable Conflicts",
           "type": "heatmap",
           "provider": "calendar.conflicts",
           "reason": null,
@@ -1063,7 +1080,7 @@
         {
           "id": "calendar-2",
           "tab": "disruptions",
-          "title": "Unplanned Class Disruption Timeline",
+          "title": "Unplanned Class Cancellations & Disruptions Over Time",
           "type": "bar",
           "provider": null,
           "reason": "No disruption/cancellation reason records or approved-versus-unplanned cancellation flags. Past scheduled sessions are not automatically classified as missed.",
@@ -1072,7 +1089,7 @@
         {
           "id": "calendar-3",
           "tab": "disruptions",
-          "title": "Class Disruption Impact by Batch",
+          "title": "Batches Most Affected by Class Disruptions",
           "type": "hbar",
           "provider": null,
           "reason": "No disruption/cancellation reason records or approved-versus-unplanned cancellation flags. Past scheduled sessions are not automatically classified as missed.",
@@ -1081,7 +1098,7 @@
         {
           "id": "calendar-4",
           "tab": "disruptions",
-          "title": "Class Disruption Root Causes",
+          "title": "Main Reasons for Unplanned Class Disruptions",
           "type": "hbar",
           "provider": null,
           "reason": "No disruption/cancellation reason records or approved-versus-unplanned cancellation flags. Past scheduled sessions are not automatically classified as missed.",
@@ -1106,7 +1123,7 @@
         {
           "id": "assess-1",
           "tab": "lifecycle",
-          "title": "Weekly Assignment Submission Timeline",
+          "title": "Weekly Student Assignment Submissions",
           "type": "line",
           "provider": "assessment.submission_trend",
           "reason": null,
@@ -1115,7 +1132,7 @@
         {
           "id": "assess-2",
           "tab": "lifecycle",
-          "title": "Overall Assignment Submission Breakdown",
+          "title": "Overall Assignment Submission Status",
           "type": "stacked",
           "provider": "assessment.submission_status",
           "reason": null,
@@ -1134,7 +1151,7 @@
         {
           "id": "assess-4",
           "tab": "matrix",
-          "title": "Assignment Completion Matrix (Semester \u00d7 Batch)",
+          "title": "Assignment Completion Rate Across Semesters & Batches",
           "type": "heatmap",
           "unit": "%",
           "provider": "assessment.progress_heatmap",
@@ -1170,7 +1187,7 @@
         {
           "id": "compliance-1",
           "tab": "funnel",
-          "title": "Submission-to-approval funnel",
+          "title": "University Compliance: Submitted vs Approved Progress",
           "type": "funnel",
           "provider": null,
           "reason": "No historical university submission, acknowledgement or approval milestones were supplied. New MIS compliance items track follow-up, not a fabricated university lifecycle.",
@@ -1179,7 +1196,7 @@
         {
           "id": "compliance-2",
           "tab": "funnel",
-          "title": "Completion by category",
+          "title": "University Compliance Completion Rate by Category",
           "type": "hbar",
           "provider": "compliance.category",
           "reason": null,
@@ -1189,26 +1206,6 @@
     },
     "ojt": {
       "tabs": [
-        {
-          "id": "overview",
-          "label": "Overview",
-          "source": "ojt_allocations"
-        },
-        {
-          "id": "projects",
-          "label": "Projects",
-          "source": "ojt_allocations"
-        },
-        {
-          "id": "delayed",
-          "label": "Milestones",
-          "source": "ojt_allocations"
-        },
-        {
-          "id": "students",
-          "label": "Student progress",
-          "source": "ojt_allocations"
-        },
         {
           "id": "reviews",
           "label": "Reviews & vivas",
@@ -1224,7 +1221,7 @@
         {
           "id": "ojt-1",
           "tab": "overview",
-          "title": "Recorded allocation milestones",
+          "title": "On-the-Job Training (OJT) Milestones Recorded",
           "type": "bar",
           "provider": "production.milestones",
           "reason": null,
@@ -1233,7 +1230,7 @@
         {
           "id": "ojt-2",
           "tab": "overview",
-          "title": "OJT allocation status",
+          "title": "Student On-the-Job Training (OJT) Placement Status",
           "type": "stacked",
           "provider": "production.allocation_status",
           "reason": null,
@@ -1242,7 +1239,7 @@
         {
           "id": "ojt-3",
           "tab": "overview",
-          "title": "OJT allocations by batch",
+          "title": "On-the-Job Training (OJT) Placements by Batch",
           "type": "hbar",
           "provider": "production.allocations_by_batch",
           "reason": null,
@@ -1251,7 +1248,7 @@
         {
           "id": "ojt-4",
           "tab": "overview",
-          "title": "Demo readiness",
+          "title": "Student Project Demo Readiness Status",
           "type": "stacked",
           "provider": null,
           "reason": "No project demo-readiness checklist or review evidence.",
@@ -1260,7 +1257,7 @@
         {
           "id": "ojt-5",
           "tab": "reviews",
-          "title": "Mentor review compliance",
+          "title": "Mentor Completion Rate for Project Reviews",
           "type": "hbar",
           "provider": null,
           "reason": "Production has mentor weekly reports, but a validated mapping of expected reviews to submitted reviews is still required for a compliance denominator.",
@@ -1269,7 +1266,7 @@
         {
           "id": "ojt-6",
           "tab": "reviews",
-          "title": "OJT evaluation completion \u00b7 recorded rows",
+          "title": "Student OJT Evaluations Completed",
           "type": "bar",
           "provider": "production.evaluation_status",
           "reason": null,
@@ -1278,7 +1275,7 @@
         {
           "id": "ojt-7",
           "tab": "outcomes",
-          "title": "Internship placements by company",
+          "title": "Student Internship Placements by Company",
           "type": "hbar",
           "provider": "production.companies",
           "reason": null,
@@ -1287,7 +1284,7 @@
         {
           "id": "ojt-8",
           "tab": "outcomes",
-          "title": "Outcomes by project type",
+          "title": "Project Outcomes Grouped by Project Type",
           "type": "bar",
           "provider": null,
           "reason": "Production has allocations and evaluations, but no verified project-type outcome definition. Allocation status is not a completion outcome.",
@@ -1296,7 +1293,7 @@
         {
           "id": "ojt-milestones",
           "tab": "delayed",
-          "title": "Recorded allocation milestones",
+          "title": "On-the-Job Training (OJT) Milestones Recorded",
           "type": "bar",
           "provider": "production.milestones",
           "source": "ojt_allocations",
@@ -1305,94 +1302,72 @@
       ]
     },
     "actions": {
+      "name": "Action & Audit Center",
       "tabs": [
         {
-          "id": "all",
-          "label": "All actions",
-          "source": "actions"
+          "id": "access",
+          "label": "Access & permissions",
+          "source": "gov_access_scopes",
+          "missing": null
         },
         {
-          "id": "mine",
-          "label": "My actions",
-          "source": "actions"
+          "id": "approvals",
+          "label": "Assignment approvals",
+          "source": "gov_approvals",
+          "missing": null
         },
         {
-          "id": "overdue",
-          "label": "Overdue",
-          "source": "actions"
-        },
-        {
-          "id": "critical",
-          "label": "Critical escalations",
-          "source": "actions"
-        },
-        {
-          "id": "today",
-          "label": "Due today",
-          "source": "actions"
-        },
-        {
-          "id": "week",
-          "label": "Due this week",
-          "source": "actions"
-        },
-        {
-          "id": "verify",
-          "label": "Awaiting verification",
-          "source": "actions"
-        },
-        {
-          "id": "reopened",
-          "label": "Reopened",
-          "source": "actions"
-        },
-        {
-          "id": "roots",
-          "label": "Repeat root causes",
-          "source": "actions"
-        },
-        {
-          "id": "closure",
-          "label": "Closure rate",
-          "source": "actions"
+          "id": "exemptions",
+          "label": "Policy exemptions",
+          "source": "gov_exemptions",
+          "missing": null
         }
       ],
       "charts": [
         {
-          "id": "actions-1",
-          "tab": "roots",
-          "title": "Repeat root causes",
-          "type": "hbar",
-          "provider": "actions.roots",
+          "id": "gov-access-1",
+          "tab": "access",
+          "title": "LMS Access Permissions by Staff Role",
+          "type": "bar",
+          "provider": "governance.access_by_role",
           "reason": null,
-          "source": "actions"
+          "source": "gov_access_scopes"
         },
         {
-          "id": "actions-2",
-          "tab": "roots",
-          "title": "Root cause by function",
-          "type": "heatmap",
-          "provider": "actions.root_heatmap",
+          "id": "gov-access-2",
+          "tab": "access",
+          "title": "LMS Access Permissions by Feature Page",
+          "type": "hbar",
+          "provider": "governance.access_by_page",
           "reason": null,
-          "source": "actions"
+          "source": "gov_access_scopes"
         },
         {
-          "id": "actions-3",
-          "tab": "closure",
-          "title": "Closure rate by owner",
-          "type": "hbar",
-          "provider": "actions.closure_owner",
+          "id": "gov-approvals-1",
+          "tab": "approvals",
+          "title": "Academic Assignment Approval Status",
+          "type": "bar",
+          "provider": "governance.approvals_status",
           "reason": null,
-          "source": "actions"
+          "source": "gov_approvals"
         },
         {
-          "id": "actions-4",
-          "tab": "closure",
-          "title": "Closure rate by function",
+          "id": "gov-approvals-2",
+          "tab": "approvals",
+          "title": "Assignments Submitted for Approval by Batch",
           "type": "hbar",
-          "provider": "actions.closure_function",
+          "provider": "governance.approvals_by_batch",
           "reason": null,
-          "source": "actions"
+          "source": "gov_approvals"
+        },
+        {
+          "id": "gov-exemptions-1",
+          "tab": "exemptions",
+          "title": "Policy-Exempted Email Accounts by Domain",
+          "type": "bar",
+          "provider": "governance.exemptions_by_domain",
+          "reason": null,
+          "source": "gov_exemptions"
         }
       ]
     },
@@ -1402,7 +1377,7 @@
         {
           "id": "command-1",
           "tab": "overview",
-          "title": "Student Attendance Trend",
+          "title": "Weekly Student Attendance Rate",
           "type": "line",
           "provider": "attendance.weekly",
           "reason": null,
@@ -1411,7 +1386,7 @@
         {
           "id": "command-2",
           "tab": "overview",
-          "title": "On-Time Class Delivery Trend",
+          "title": "Classes Started On Time (%)",
           "type": "line",
           "provider": "delivery.weekly",
           "reason": null,
@@ -1420,7 +1395,7 @@
         {
           "id": "command-3",
           "tab": "overview",
-          "title": "Assignment Completion Trend",
+          "title": "Student Assignment Completion Rate",
           "type": "line",
           "provider": "assessment.completion",
           "reason": null,
@@ -1429,7 +1404,7 @@
         {
           "id": "command-5",
           "tab": "overview",
-          "title": "Support Ticket SLA Compliance Trend",
+          "title": "Support Tickets Resolved Within Target Time (%)",
           "type": "line",
           "provider": "support.sla",
           "reason": null,
@@ -1438,7 +1413,7 @@
         {
           "id": "command-6",
           "tab": "overview",
-          "title": "Student Issues: Logged vs Resolved Trend",
+          "title": "Student Support Issues: Newly Reported vs Resolved",
           "type": "line",
           "provider": "support.open_resolved",
           "reason": null,
@@ -1447,7 +1422,7 @@
         {
           "id": "command-7",
           "tab": "overview",
-          "title": "Overdue Operational Tasks Trend",
+          "title": "Overdue Operational Tasks Over Time",
           "type": "line",
           "provider": "tasks.overdue_trend",
           "reason": null,
@@ -1485,7 +1460,7 @@
         {
           "id": "trends-3",
           "tab": "overview",
-          "title": "Mentor Feedback Rating by Faculty",
+          "title": "Mentor Feedback Rating by Faculty Member",
           "type": "bar",
           "plot_limit": 10,
           "provider": "trends.mentor",
@@ -1505,7 +1480,7 @@
         {
           "id": "trends-5",
           "tab": "overview",
-          "title": "Mentor Feedback Rating Heatmap (Batch \u00d7 Timeline)",
+          "title": "Mentor Feedback Rating by Batch Over Time",
           "type": "heatmap",
           "provider": "trends.heatmap",
           "reason": null,

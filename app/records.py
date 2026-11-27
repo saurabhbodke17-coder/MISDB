@@ -39,6 +39,10 @@ def source_query(
     attendance_band="",
     score_band="",
     risk_status="",
+    cohort="",
+    batch_name="",
+    semester_name="",
+    subject_name="",
 ):
     source = SOURCES.get(name)
     if name in PROJECTIONS:
@@ -193,6 +197,19 @@ def source_query(
             conditions.append("r.attendance<%(risk_attendance)s")
     elif name == "students" and preset == "exceptions:students":
         conditions.append("cardinality(r.risk_reasons)>0")
+    if name == "student_subject_attendance":
+        if cohort:
+            conditions.append("r.cohort=%(cohort_filter)s")
+            p["cohort_filter"] = cohort
+        if batch_name:
+            conditions.append("r.batch=%(batch_name_filter)s")
+            p["batch_name_filter"] = batch_name
+        if semester_name:
+            conditions.append("r.semester=%(semester_name_filter)s")
+            p["semester_name_filter"] = semester_name
+        if subject_name:
+            conditions.append("r.subject=%(subject_name_filter)s")
+            p["subject_name_filter"] = subject_name
     return (
         source,
         f"WITH scoped_batches AS ({BATCH_SCOPE}), r AS ({source.sql}) SELECT * FROM r WHERE "
@@ -203,6 +220,74 @@ def source_query(
 
 def visible(row):
     return {k: v for k, v in row.items() if k not in HIDDEN}
+
+
+@router.get("/student_subject_attendance/options")
+def student_subject_options(
+    cohort: str = Query(default="", max_length=40),
+    batch_name: str = Query(default="", max_length=80),
+    semester_name: str = Query(default="", max_length=40),
+    user=Depends(current_user),
+):
+    base_from = """
+        FROM class_sessions cs
+        JOIN subjects s ON s.id = cs.subject_id
+        JOIN batch_semesters bs ON bs.id = cs.batch_semester_id
+        JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
+        JOIN semesters sem ON sem.id = yss.semester_id
+        JOIN batches b ON b.id = bs.batch_id
+        JOIN year_specializations ys ON ys.id = b.year_specialization_id
+        JOIN graduation_years gy ON gy.id = ys.graduation_year_id
+        WHERE s.name IS NOT NULL
+          AND sem.number IS NOT NULL
+          AND s.is_considered_for_attendance = TRUE
+          AND cs.counts_for_attendance = TRUE
+          AND COALESCE(cs.status, '') <> 'cancelled'
+          AND (cs.attendance_token IS NOT NULL OR cs.scheduled_end <= (NOW() AT TIME ZONE 'UTC'))
+          AND LOWER(TRIM(s.name)) NOT LIKE '%%test%%'
+          AND LOWER(TRIM(s.name)) NOT LIKE '%%tests%%'
+          AND LOWER(TRIM(s.name)) NOT LIKE 'eval%%'
+          AND LOWER(TRIM(b.name)) NOT LIKE '%%internship%%'
+    """
+    cohorts = [
+        r["cohort"]
+        for r in query(
+            f"SELECT DISTINCT (gy.start_year::text || '-' || gy.end_year::text) AS cohort {base_from} ORDER BY 1"
+        )
+    ]
+    where_batch = ""
+    bp: dict[str, str] = {}
+    if cohort:
+        where_batch += " AND (gy.start_year::text || '-' || gy.end_year::text) = %(cohort)s"
+        bp["cohort"] = cohort
+    batches = [
+        r["batch"]
+        for r in query(f"SELECT DISTINCT b.name AS batch {base_from}{where_batch} ORDER BY 1", bp)
+    ]
+
+    where_sem = where_batch
+    sp = dict(bp)
+    if batch_name:
+        where_sem += " AND b.name = %(batch_name)s"
+        sp["batch_name"] = batch_name
+    semesters = [
+        r["semester"]
+        for r in query(
+            f"SELECT DISTINCT ('SEM ' || sem.number::text) AS semester, sem.number {base_from}{where_sem} ORDER BY sem.number",
+            sp,
+        )
+    ]
+
+    where_subj = where_sem
+    subp = dict(sp)
+    if semester_name:
+        where_subj += " AND ('SEM ' || sem.number::text) = %(semester_name)s"
+        subp["semester_name"] = semester_name
+    subjects = [
+        r["subject"]
+        for r in query(f"SELECT DISTINCT s.name AS subject {base_from}{where_subj} ORDER BY 1", subp)
+    ]
+    return {"cohorts": cohorts, "batches": batches, "semesters": semesters, "subjects": subjects}
 
 
 @router.get("/{name}")
@@ -219,6 +304,10 @@ def records(
     attendance_band: str = Query(default="", max_length=40),
     score_band: str = Query(default="", max_length=40),
     risk_status: str = Query(default="", max_length=80),
+    cohort: str = Query(default="", max_length=40),
+    batch_name: str = Query(default="", max_length=80),
+    semester_name: str = Query(default="", max_length=40),
+    subject_name: str = Query(default="", max_length=200),
     user=Depends(current_user),
 ):
     source, sql, p = source_query(
@@ -231,6 +320,10 @@ def records(
         attendance_band=attendance_band,
         score_band=score_band,
         risk_status=risk_status,
+        cohort=cohort,
+        batch_name=batch_name,
+        semester_name=semester_name,
+        subject_name=subject_name,
     )
     sort = sort if sort in source.columns or sort == "date" else "date"
     direction = "ASC" if direction == "asc" else "DESC"
@@ -313,6 +406,10 @@ def export(
     attendance_band: str = Query(default="", max_length=40),
     score_band: str = Query(default="", max_length=40),
     risk_status: str = Query(default="", max_length=80),
+    cohort: str = Query(default="", max_length=40),
+    batch_name: str = Query(default="", max_length=80),
+    semester_name: str = Query(default="", max_length=40),
+    subject_name: str = Query(default="", max_length=200),
     user=Depends(current_user),
 ):
     source, sql, p = source_query(
@@ -325,6 +422,10 @@ def export(
         attendance_band=attendance_band,
         score_band=score_band,
         risk_status=risk_status,
+        cohort=cohort,
+        batch_name=batch_name,
+        semester_name=semester_name,
+        subject_name=subject_name,
     )
 
     def generate_csv():

@@ -374,24 +374,48 @@ SOURCES = {
         "Student communications",
         """
         SELECT a.uuid AS id,a.title,a.body,a.author_role,coalesce(b.name,'Program / cohort') AS batch,
-          a.publish_at AS date,a.is_pinned,a.batch_id,a.specialization_id,a.graduation_year_id,
+          a.publish_at AS date,a.is_pinned,a.attachment_url,a.batch_id,a.specialization_id,a.graduation_year_id,
           NULL::uuid AS mentor_id,NULL::uuid AS semester_id
         FROM announcements a LEFT JOIN batches b ON b.id=a.batch_id
     """,
-        ("title", "batch", "author_role", "date", "is_pinned"),
+        ("title", "batch", "author_role", "date", "attachment_url", "is_pinned"),
         "announcement",
         "Published announcement records. Delivery, acknowledgement and parent-contact coverage are not inferred from publication.",
     ),
     "parents": Source(
-        "Parent communications",
+        "Parent communications & inquiries",
         """
-        SELECT id,title,content,category,publish_at AS date,is_published,
-          NULL::uuid AS batch_id,NULL::uuid AS mentor_id,NULL::uuid AS semester_id
-        FROM parent_announcements WHERE deleted_at IS NULL
+        SELECT cr.id,
+          coalesce(u.name,'Unlinked student') AS student,
+          coalesce(p.name,'Parent') AS parent,
+          coalesce(initcap(sp.relation),'Parent') AS relation,
+          coalesce(
+            (SELECT b.name FROM student_batches sb JOIN batches b ON b.id=sb.batch_id
+             WHERE sb.student_id=cr.student_id AND sb.status='active'
+             ORDER BY sb.joined_at DESC NULLS LAST LIMIT 1),
+            'Unassigned'
+          ) AS batch,
+          cr.reason AS inquiry,
+          cr.created_at AS date,
+          cr.status,
+          p.phone AS parent_phone,
+          p.email AS parent_email,
+          ARRAY(SELECT sb.batch_id FROM student_batches sb WHERE sb.student_id=cr.student_id) AS batch_ids,
+          NULL::uuid AS batch_id,
+          NULL::uuid AS mentor_id,
+          NULL::uuid AS semester_id
+        FROM callback_requests cr
+        LEFT JOIN users u ON u.id=cr.student_id
+        LEFT JOIN users p ON p.id=cr.requested_by
+        LEFT JOIN LATERAL (
+          SELECT relation FROM student_parents
+          WHERE student_id=cr.student_id AND parent_id=cr.requested_by
+          LIMIT 1
+        ) sp ON true
     """,
-        ("title", "category", "date", "is_published"),
-        "institution",
-        "Institution-wide parent publications; batch, semester and mentor filters do not apply.",
+        ("student", "parent", "relation", "batch", "inquiry", "date", "status"),
+        "multi",
+        "Inbound parent inquiries and callback requests logged in the LMS (callback_requests).",
     ),
     "calendar": Source(
         "Academic calendar",
@@ -446,6 +470,293 @@ SOURCES = {
     """,
         ("title", "category", "batch", "severity", "date"),
         note="Computed checks for missing completion timestamps and unmatched examination results. No audited denominator exists for an institutional error-rate KPI.",
+    ),
+    "tech_live_sessions": Source(
+        "Live classes & recording infrastructure",
+        """
+        SELECT ls.id,
+          coalesce(cs.title, su.name, 'Live Class') AS session_title,
+          coalesce(b.name, 'Unassigned') AS batch,
+          coalesce(u.name, 'Unassigned') AS faculty,
+          ls.status,
+          CASE
+            WHEN ls.recording_url IS NOT NULL AND ls.recording_url <> '' THEN 'Recorded'
+            WHEN ls.status = 'scheduled' THEN 'Not started'
+            ELSE 'Missing'
+          END AS recording,
+          coalesce(ls.actual_start, ls.created_at) AS date,
+          ls.recording_url,
+          ls.hms_room_id,
+          ls.actual_start,
+          ls.actual_end,
+          NULL::uuid AS batch_id, NULL::uuid AS mentor_id, NULL::uuid AS semester_id
+        FROM live_sessions ls
+        LEFT JOIN class_sessions cs ON cs.id = ls.class_session_id
+        LEFT JOIN subjects su ON su.id = cs.subject_id
+        LEFT JOIN batch_semesters bs ON bs.id = cs.batch_semester_id
+        LEFT JOIN batches b ON b.id = bs.batch_id
+        LEFT JOIN users u ON u.id = ls.faculty_id
+    """,
+        ("session_title", "batch", "faculty", "status", "recording", "date"),
+        "institution",
+        "Live video class rooms and cloud recording status from the LMS (live_sessions).",
+    ),
+    "tech_auth_sessions": Source(
+        "User login & security sessions",
+        """
+        SELECT a.id,
+          coalesce(u.name, 'Unknown User') AS user_name,
+          coalesce(initcap(replace(r.name, '_', ' ')), 'User') AS role,
+          CASE
+            WHEN a.revoked_at IS NULL AND a.expires_at > now() THEN 'Active'
+            WHEN a.revoked_reason = 'rotated' THEN 'Rotated'
+            WHEN a.revoked_reason = 'reuse_detected' THEN 'Reuse Detected'
+            WHEN a.revoked_reason = 'logout' THEN 'Logged Out'
+            WHEN a.revoked_reason = 'inactive_user' THEN 'Inactive User'
+            WHEN a.revoked_reason IS NOT NULL THEN initcap(replace(a.revoked_reason, '_', ' '))
+            ELSE 'Expired'
+          END AS state,
+          coalesce(nullif(split_part(a.user_agent, ' ', 1), ''), 'Mobile / App') AS client,
+          a.created_at AS date,
+          a.last_used_at,
+          a.expires_at,
+          a.revoked_at,
+          a.user_agent,
+          NULL::uuid AS batch_id, NULL::uuid AS mentor_id, NULL::uuid AS semester_id
+        FROM auth_sessions a
+        LEFT JOIN users u ON u.id = a.user_id
+        LEFT JOIN roles r ON r.id = u.role_id
+    """,
+        ("user_name", "role", "state", "client", "date"),
+        "institution",
+        "Authentication sessions and security revocation events from the LMS (auth_sessions).",
+    ),
+    "tech_otp": Source(
+        "OTP verification logs",
+        """
+        SELECT o.id,
+          initcap(coalesce(o.purpose, 'login')) AS purpose,
+          CASE WHEN o.is_used THEN 'Verified' ELSE 'Expired / Unused' END AS status,
+          o.attempts,
+          CASE
+            WHEN length(o.identifier) > 4 THEN repeat('*', greatest(2, length(o.identifier) - 4)) || right(o.identifier, 4)
+            ELSE o.identifier
+          END AS identifier,
+          o.created_at AS date,
+          o.expires_at,
+          NULL::uuid AS batch_id, NULL::uuid AS mentor_id, NULL::uuid AS semester_id
+        FROM otp_verifications o
+    """,
+        ("purpose", "status", "attempts", "identifier", "date"),
+        "institution",
+        "One-time password (OTP) delivery and verification records from the LMS (otp_verifications).",
+    ),
+    "tech_devices": Source(
+        "Registered user devices",
+        """
+        SELECT d.id,
+          coalesce(u.name, 'Unknown User') AS user_name,
+          coalesce(initcap(replace(r.name, '_', ' ')), 'User') AS role,
+          coalesce(
+            CASE
+              WHEN lower(d.platform) = 'ios' THEN 'iOS'
+              WHEN lower(d.platform) = 'android' THEN 'Android'
+              ELSE initcap(d.platform)
+            END,
+            'Unspecified'
+          ) AS platform,
+          CASE WHEN d.fcm_token IS NOT NULL AND d.fcm_token <> '' THEN 'Enabled' ELSE 'Disabled' END AS push_notifications,
+          coalesce(d.last_seen_at, d.bound_at) AS date,
+          d.bound_at,
+          d.device_id,
+          NULL::uuid AS batch_id, NULL::uuid AS mentor_id, NULL::uuid AS semester_id
+        FROM user_devices d
+        LEFT JOIN users u ON u.id = d.user_id
+        LEFT JOIN roles r ON r.id = u.role_id
+    """,
+        ("user_name", "role", "platform", "push_notifications", "date"),
+        "institution",
+        "Mobile and app devices registered by students, faculty, and parents (user_devices).",
+    ),
+    "gov_access_scopes": Source(
+        "Staff & user access permissions",
+        """
+        SELECT s.id,
+          coalesce(u.name, 'Unknown User') AS user_name,
+          coalesce(initcap(replace(r.name, '_', ' ')), 'User') AS role,
+          coalesce(p.name, 'All Pages') AS page_access,
+          coalesce(b.name, 'All Batches') AS batch,
+          coalesce(cb.name, 'System') AS granted_by,
+          s.created_at AS date,
+          NULL::uuid AS batch_id, NULL::uuid AS mentor_id, NULL::uuid AS semester_id
+        FROM iam_user_scopes s
+        LEFT JOIN users u ON u.id = s.user_id
+        LEFT JOIN roles r ON r.id = u.role_id
+        LEFT JOIN iam_pages p ON p.id = s.page_id
+        LEFT JOIN batches b ON b.id = s.batch_id
+        LEFT JOIN users cb ON cb.id = s.created_by
+    """,
+        ("user_name", "role", "page_access", "batch", "granted_by", "date"),
+        "institution",
+        "Role-based page and batch access permissions granted in the LMS (iam_user_scopes).",
+    ),
+    "gov_approvals": Source(
+        "Academic assignment approvals",
+        """
+        SELECT a.id,
+          a.title,
+          coalesce(b.name, 'Unassigned') AS batch,
+          coalesce(su.name, 'General') AS subject,
+          initcap(coalesce(a.approval_status, 'pending')) AS status,
+          coalesce(a.created_at, a.due_at) AS date,
+          a.batch_id, NULL::uuid AS mentor_id, NULL::uuid AS semester_id
+        FROM assignments a
+        LEFT JOIN batches b ON b.id = a.batch_id
+        LEFT JOIN subjects su ON su.id = a.subject_id
+    """,
+        ("title", "batch", "subject", "status", "date"),
+        "batch",
+        "Faculty-created assignments tracked through academic approval status (assignments).",
+    ),
+    "student_subject_attendance": Source(
+        "Student Subjectwise Attendance",
+        """
+        WITH
+        filtered_sessions AS (
+            SELECT
+                cs.id AS session_id,
+                b.id AS batch_id,
+                b.name AS batch,
+                (gy.start_year::text || '-' || gy.end_year::text) AS cohort,
+                ('SEM ' || sem.number::text) AS semester,
+                sem.id AS semester_id,
+                s.id AS subject_id,
+                s.name AS subject,
+                cs.scheduled_start
+            FROM class_sessions cs
+            JOIN subjects s ON s.id = cs.subject_id
+            JOIN batch_semesters bs ON bs.id = cs.batch_semester_id
+            JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
+            JOIN semesters sem ON sem.id = yss.semester_id
+            JOIN batches b ON b.id = bs.batch_id
+            JOIN year_specializations ys ON ys.id = b.year_specialization_id
+            JOIN graduation_years gy ON gy.id = ys.graduation_year_id
+            WHERE
+                s.name IS NOT NULL
+                AND sem.number IS NOT NULL
+                AND s.is_considered_for_attendance = TRUE
+                AND cs.counts_for_attendance = TRUE
+                AND COALESCE(cs.status, '') <> 'cancelled'
+                AND (cs.attendance_token IS NOT NULL OR cs.scheduled_end <= (NOW() AT TIME ZONE 'UTC'))
+                AND LOWER(TRIM(s.name)) NOT LIKE '%%test%%'
+                AND LOWER(TRIM(s.name)) NOT LIKE '%%tests%%'
+                AND LOWER(TRIM(s.name)) NOT LIKE 'eval%%'
+                AND LOWER(TRIM(b.name)) NOT LIKE '%%internship%%'
+                AND (cs.scheduled_start AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date >= %(from_date)s::date
+                AND (cs.scheduled_start AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date < %(to_date)s::date + 1
+        ),
+        active_students AS (
+            SELECT
+                sb.student_id,
+                sb.batch_id,
+                TRIM(u.name) AS student_name,
+                LOWER(TRIM(u.email)) AS email
+            FROM student_batches sb
+            JOIN users u ON u.id = sb.student_id
+            WHERE
+                sb.status = 'active'
+                AND u.role_id = '0c6bd1b1-6845-416c-afd9-86a027eade94'
+                AND u.email IS NOT NULL
+        ),
+        guest_counts AS (
+            SELECT
+                ast.email,
+                fs.semester,
+                fs.subject,
+                COUNT(DISTINCT fs.session_id) AS guest_present
+            FROM filtered_sessions fs
+            JOIN (
+                SELECT DISTINCT ON (session_id, student_id) *
+                FROM attendance_records
+                ORDER BY session_id, student_id, marked_at
+            ) ar
+                ON ar.session_id = fs.session_id
+                AND LOWER(TRIM(ar.status)) = 'present'
+                AND ar.is_guest = TRUE
+            JOIN active_students ast ON ast.student_id = ar.student_id
+            WHERE fs.batch_id <> ast.batch_id
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM filtered_sessions own
+                  WHERE own.batch_id = ast.batch_id
+                    AND own.session_id = fs.session_id
+              )
+            GROUP BY ast.email, fs.semester, fs.subject
+        ),
+        base AS (
+            SELECT
+                md5(ast.student_id::text || ':' || fs.batch_id::text || ':' || fs.semester_id::text || ':' || fs.subject_id::text) AS id,
+                ast.student_name,
+                ast.email,
+                fs.cohort,
+                fs.batch,
+                fs.semester,
+                fs.subject,
+                COUNT(DISTINCT fs.session_id) FILTER (WHERE LOWER(TRIM(ar.status)) = 'present') + COALESCE(MAX(gc.guest_present), 0) AS present,
+                COUNT(DISTINCT fs.session_id) FILTER (WHERE ar.id IS NULL OR LOWER(TRIM(ar.status)) <> 'present') AS absent,
+                COUNT(DISTINCT fs.session_id) AS total_sessions,
+                MAX(fs.scheduled_start) AS date,
+                fs.batch_id,
+                NULL::uuid AS mentor_id,
+                fs.semester_id
+            FROM filtered_sessions fs
+            JOIN active_students ast ON ast.batch_id = fs.batch_id
+            LEFT JOIN (
+                SELECT DISTINCT ON (session_id, student_id) *
+                FROM attendance_records
+                ORDER BY session_id, student_id, marked_at
+            ) ar ON ar.session_id = fs.session_id AND ar.student_id = ast.student_id
+            LEFT JOIN guest_counts gc ON gc.email = ast.email AND gc.semester = fs.semester AND gc.subject = fs.subject
+            WHERE NOT (
+                fs.semester = 'SEM 3'
+                AND ast.email IN (
+                    'mouli.p25@medhaviskillsuniversity.edu.in','siddharth.p25@medhaviskillsuniversity.edu.in','anant.p25@medhaviskillsuniversity.edu.in','sarthak.p25@medhaviskillsuniversity.edu.in','khan.p25@medhaviskillsuniversity.edu.in','vijayabaskar.p25@medhaviskillsuniversity.edu.in','ishita.p25@medhaviskillsuniversity.edu.in','tanay.p25@medhaviskillsuniversity.edu.in','sourashis.p25@medhaviskillsuniversity.edu.in','shrey.p25@medhaviskillsuniversity.edu.in','abhiraj.p25@medhaviskillsuniversity.edu.in','padhmashikha.p25@medhaviskillsuniversity.edu.in','ayushrp.p25@medhaviskillsuniversity.edu.in','avni.p25@medhaviskillsuniversity.edu.in','ojas.p25@medhaviskillsuniversity.edu.in','gouri.p25@medhaviskillsuniversity.edu.in','prateek.p25@medhaviskillsuniversity.edu.in','parth.p25@medhaviskillsuniversity.edu.in','agrawalvaradraj.p25@medhaviskillsuniversity.edu.in','garvit.p25@medhaviskillsuniversity.edu.in','sehajdeep.p25@medhaviskillsuniversity.edu.in','kushal.p25@medhaviskillsuniversity.edu.in','gangupam.p25@medhaviskillsuniversity.edu.in','pooja.p25@medhaviskillsuniversity.edu.in','nakshatra.p25@medhaviskillsuniversity.edu.in','abhishekk.p25@medhaviskillsuniversity.edu.in','vaibhav.p25@medhaviskillsuniversity.edu.in','jamal.p25@medhaviskillsuniversity.edu.in','aditya84.p25@medhaviskillsuniversity.edu.in','saransh.p25@medhaviskillsuniversity.edu.in','yash.p25@medhaviskillsuniversity.edu.in','harsh.p25@medhaviskillsuniversity.edu.in','chandra.p25@medhaviskillsuniversity.edu.in','vaishnavi.p25@medhaviskillsuniversity.edu.in','revaa.p25@medhaviskillsuniversity.edu.in','supriya.p25@medhaviskillsuniversity.edu.in','aditya.p25@medhaviskillsuniversity.edu.in','surbhi.p25@medhaviskillsuniversity.edu.in','yatin.p25@medhaviskillsuniversity.edu.in','madhvan.p25@medhaviskillsuniversity.edu.in','pushkar.p25@medhaviskillsuniversity.edu.in','monika.p25@medhaviskillsuniversity.edu.in','kulratan.p25@medhaviskillsuniversity.edu.in','rajdeepm.p25@medhaviskillsuniversity.edu.in','prathamch.p25@medhaviskillsuniversity.edu.in','rehan.p25@medhaviskillsuniversity.edu.in','deepanshu.p25@medhaviskillsuniversity.edu.in','harshs.p25@medhaviskillsuniversity.edu.in','charan.p25@medhaviskillsuniversity.edu.in'
+                )
+            )
+            GROUP BY ast.student_id, ast.student_name, ast.email, fs.cohort, fs.batch_id, fs.batch, fs.semester_id, fs.semester, fs.subject_id, fs.subject
+        )
+        SELECT
+            id, student_name, email, cohort, batch, semester, subject,
+            present, absent, total_sessions,
+            ROUND(LEAST(100, present * 100.0 / NULLIF(total_sessions, 0)), 2) AS attendance,
+            CASE
+                WHEN ROUND(LEAST(100, present * 100.0 / NULLIF(total_sessions, 0)), 2) >= 75 THEN '>=75%%'
+                WHEN ROUND(LEAST(100, present * 100.0 / NULLIF(total_sessions, 0)), 2) >= 50 THEN '<75%% & >=50%%'
+                WHEN ROUND(LEAST(100, present * 100.0 / NULLIF(total_sessions, 0)), 2) >= 30 THEN '<50%% & >=30%%'
+                WHEN ROUND(LEAST(100, present * 100.0 / NULLIF(total_sessions, 0)), 2) > 0 THEN '<30%% & >0%%'
+                ELSE '=0%%'
+            END AS bucket,
+            date, batch_id, mentor_id, semester_id
+        FROM base
+    """,
+        ("student_name", "email", "cohort", "batch", "semester", "subject", "present", "absent", "total_sessions", "attendance", "bucket"),
+        "student",
+        "Subject-wise attendance per active student, including guest attendance and excluding cancelled/test sessions and SEM 3 internship-batch students.",
+        date_filter=False,
+    ),
+    "gov_exemptions": Source(
+        "Policy & domain exemptions",
+        """
+        SELECT e.id,
+          e.email,
+          lower(split_part(e.email, '@', 2)) AS domain,
+          e.created_at AS date,
+          NULL::uuid AS batch_id, NULL::uuid AS mentor_id, NULL::uuid AS semester_id
+        FROM exempted_emails e
+    """,
+        ("email", "domain", "date"),
+        "institution",
+        "Email accounts exempted from standard LMS domain or access policies (exempted_emails).",
     ),
 }
 

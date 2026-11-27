@@ -80,14 +80,20 @@ def current_user(request: Request):
 
 
 def editor(user=Depends(current_user)):
-    if user["role"] not in {"admin", "operator"}:
+    if user["role"] not in {"superadmin", "admin", "operator"}:
         raise HTTPException(403, "An operator or administrator account is required")
     return user
 
 
 def admin(user=Depends(current_user)):
-    if user["role"] != "admin":
+    if user["role"] not in {"superadmin", "admin"}:
         raise HTTPException(403, "Administrator access required")
+    return user
+
+
+def superadmin(user=Depends(current_user)):
+    if user["role"] not in {"superadmin", "admin"}:
+        raise HTTPException(403, "Superadmin access required")
     return user
 
 

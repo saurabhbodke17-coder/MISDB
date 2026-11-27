@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 from datetime import date
 from decimal import Decimal
@@ -5,10 +7,11 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 
 from .analytics import Filters, filters
 from .auth import current_user
-from .db import read_connection
+from .db import connection, read_connection
 
 router = APIRouter(prefix="/academic", tags=["Academic Performance"])
 
@@ -47,6 +50,8 @@ def build_exams_filter(
     subject: str | None = None,
     tier: str | None = None,
     search: str | None = None,
+    batch: str | None = None,
+    cohort: str | None = None,
 ):
     where = [
         "marks_scored ~ %(num_pat)s",
@@ -74,6 +79,16 @@ def build_exams_filter(
         else:
             return "1=0", {}
 
+    if cohort and cohort.lower() != "all":
+        coh_match = re.search(r'\d{4}', cohort)
+        coh_val = coh_match.group(0) if coh_match else cohort.strip()
+        where.append("batch LIKE %(cohort_filter_str)s")
+        params["cohort_filter_str"] = f"{coh_val}%"
+
+    if batch and batch.lower() != "all":
+        where.append("batch ILIKE %(batch_filter_str)s")
+        params["batch_filter_str"] = f"%{batch}%"
+
     if graduation_year_id:
         gy = conn.execute(
             "SELECT start_year FROM graduation_years WHERE id = %(gyid)s",
@@ -85,6 +100,16 @@ def build_exams_filter(
             params["gy_pat"] = f"{yr}%"
         else:
             return "1=0", {}
+
+    if cohort and cohort.lower() != "all":
+        coh_match = re.search(r'\d{4}', cohort)
+        coh_val = coh_match.group(0) if coh_match else cohort.strip()
+        where.append("batch LIKE %(cohort_filter_str)s")
+        params["cohort_filter_str"] = f"{coh_val}%"
+
+    if batch and batch.lower() != "all":
+        where.append("batch ILIKE %(batch_filter_str)s")
+        params["batch_filter_str"] = f"%{batch}%"
 
     if batch_id:
         b_info = conn.execute(
@@ -108,6 +133,16 @@ def build_exams_filter(
                 return "1=0", {}
         else:
             return "1=0", {}
+
+    if cohort and cohort.lower() != "all":
+        coh_match = re.search(r'\d{4}', cohort)
+        coh_val = coh_match.group(0) if coh_match else cohort.strip()
+        where.append("batch LIKE %(cohort_filter_str)s")
+        params["cohort_filter_str"] = f"{coh_val}%"
+
+    if batch and batch.lower() != "all":
+        where.append("batch ILIKE %(batch_filter_str)s")
+        params["batch_filter_str"] = f"%{batch}%"
 
     if exam_type and exam_type.lower() != "all":
         et_lower = exam_type.lower()
@@ -319,6 +354,86 @@ def fetch_subject_cards(
                 "endsem_avg": None,
                 "viva_avg": viva,
             }
+
+    # 3. Local application DB metrics (mis.academic_records & mis.assessment_batches)
+    try:
+        with connection() as local_conn:
+            loc_where = ["r.deleted_at IS NULL", "b.deleted_at IS NULL", "r.maximum_marks > 0"]
+            loc_params = {}
+            if sem_filter:
+                loc_where.append("b.semester ILIKE %(sem_f)s")
+                loc_params["sem_f"] = f"%{sem_filter}%"
+            if cohort_filter:
+                loc_where.append("b.cohort = %(coh_f)s")
+                loc_params["coh_f"] = str(cohort_filter)
+            if batch_filter:
+                loc_where.append("b.batch ILIKE %(bat_f)s")
+                loc_params["bat_f"] = f"%{batch_filter}%"
+            if clean_subject:
+                loc_where.append("b.subject_name ILIKE %(sub_f)s")
+                loc_params["sub_f"] = f"%{clean_subject}%"
+            if clean_search:
+                loc_where.append("(b.subject_name ILIKE %(sea_f)s OR b.batch ILIKE %(sea_f)s)")
+                loc_params["sea_f"] = f"%{clean_search}%"
+
+            loc_sql = f"""
+                SELECT 
+                    b.cohort,
+                    b.semester,
+                    b.subject_name,
+                    string_agg(DISTINCT b.batch, ', ' ORDER BY b.batch) as batches,
+                    count(DISTINCT r.email) as student_count,
+                    round(avg(CASE WHEN b.exam_type IN ('Weekly Evaluation', 'Internal Evaluation', 'Evaluations', 'Evaluation') THEN (r.marks_scored / NULLIF(r.maximum_marks, 0)) * 100 END), 1) as eval_avg,
+                    round(avg(CASE WHEN b.exam_type = 'Viva Voce' OR b.exam_type ILIKE '%%Viva%%' THEN (r.marks_scored / NULLIF(r.maximum_marks, 0)) * 100 END), 1) as viva_avg,
+                    round(avg(CASE WHEN b.exam_type ILIKE '%%Mid%%' THEN (r.marks_scored / NULLIF(r.maximum_marks, 0)) * 100 END), 1) as midsem_avg,
+                    round(avg(CASE WHEN b.exam_type ILIKE '%%End%%' THEN (r.marks_scored / NULLIF(r.maximum_marks, 0)) * 100 END), 1) as endsem_avg
+                FROM mis.academic_records r
+                JOIN mis.assessment_batches b ON b.id = r.batch_id
+                WHERE {' AND '.join(loc_where)}
+                GROUP BY 1, 2, 3
+            """
+            loc_rows = local_conn.execute(loc_sql, loc_params).fetchall()
+            for lr in loc_rows:
+                cohort = lr.get("cohort") or "General"
+                sem = lr.get("semester") or ""
+                sn = clean_subject_title(lr.get("subject_name") or "")
+                ckey = canonical_subject_key(sn)
+                key = (cohort, sem, ckey)
+
+                loc_batches = set(b.strip() for b in (lr.get("batches") or "").split(",") if b.strip())
+                st_count = lr.get("student_count") or 0
+                loc_eval = float(lr["eval_avg"]) if lr.get("eval_avg") is not None else None
+                loc_viva = float(lr["viva_avg"]) if lr.get("viva_avg") is not None else None
+                loc_mid = float(lr["midsem_avg"]) if lr.get("midsem_avg") is not None else None
+                loc_end = float(lr["endsem_avg"]) if lr.get("endsem_avg") is not None else None
+
+                if key in combined:
+                    entry = combined[key]
+                    entry["batches"].update(loc_batches)
+                    if st_count > entry["student_count"]:
+                        entry["student_count"] = st_count
+                    if loc_eval is not None:
+                        entry["eval_avg"] = loc_eval
+                    if loc_viva is not None:
+                        entry["viva_avg"] = loc_viva
+                    if loc_mid is not None:
+                        entry["midsem_avg"] = loc_mid
+                    if loc_end is not None:
+                        entry["endsem_avg"] = loc_end
+                else:
+                    combined[key] = {
+                        "cohort": cohort,
+                        "semester": sem,
+                        "subject_name": sn,
+                        "batches": loc_batches,
+                        "student_count": st_count,
+                        "eval_avg": loc_eval,
+                        "midsem_avg": loc_mid,
+                        "endsem_avg": loc_end,
+                        "viva_avg": loc_viva,
+                    }
+    except Exception:
+        pass
 
     cards = []
     for (cohort, sem, ckey), entry in combined.items():
@@ -553,6 +668,9 @@ def fetch_student_records(
     LIMIT {limit} OFFSET {offset}
     """
 
+    records_rows = []
+    total_records = 0
+
     try:
         count_res = conn.execute("SELECT public.run_readonly_query(%s)", (count_sql,)).fetchall()
         total_records = count_res[0]["run_readonly_query"][0]["total"] if count_res and count_res[0].get("run_readonly_query") else 0
@@ -564,15 +682,252 @@ def fetch_student_records(
             raw_et = (r.get("exam_type") or "").strip()
             if raw_et in ("Evaluations", "Evaluation", "Internal Evaluation"):
                 r["exam_type"] = "Weekly Evaluation"
-        return records_rows, total_records
     except Exception:
-        return [], 0
+        records_rows = []
+        total_records = 0
+
+    # Query local application DB (mis.academic_records & mis.assessment_batches)
+    local_records = []
+    try:
+        with connection() as local_conn:
+            loc_where = ["r.deleted_at IS NULL", "b.deleted_at IS NULL", "r.maximum_marks > 0"]
+            loc_params: dict[str, Any] = {}
+            if subject and subject.lower() != "all":
+                target_ckey = canonical_subject_key(subject)
+                sub_rows = local_conn.execute("SELECT DISTINCT subject_name FROM mis.assessment_batches WHERE deleted_at IS NULL").fetchall()
+                matching_subs = [r["subject_name"] for r in sub_rows if canonical_subject_key(r["subject_name"]) == target_ckey or r["subject_name"].lower() == subject.lower() or subject.lower() in r["subject_name"].lower()]
+                if matching_subs:
+                    loc_where.append("b.subject_name = ANY(%(s_subs)s)")
+                    loc_params["s_subs"] = matching_subs
+                else:
+                    loc_where.append("b.subject_name ILIKE %(s_sub)s")
+                    loc_params["s_sub"] = f"%{subject}%"
+            if cohort and cohort.lower() != "all":
+                coh_m = re.search(r'\d{4}', cohort)
+                coh_val = coh_m.group(0) if coh_m else cohort.strip()
+                loc_where.append("b.cohort = %(coh_val)s")
+                loc_params["coh_val"] = coh_val
+            if sem_filter:
+                loc_where.append("b.semester ILIKE %(sem_f)s")
+                loc_params["sem_f"] = f"%{sem_filter}%"
+            if batch_filter:
+                loc_where.append("b.batch ILIKE %(bat_f)s")
+                loc_params["bat_f"] = f"%{batch_filter}%"
+            if exam_type and exam_type.lower() != "all":
+                et_l = exam_type.lower()
+                if any(k in et_l for k in ["internal", "eval", "weekly"]):
+                    loc_where.append("b.exam_type IN ('Weekly Evaluation', 'Internal Evaluation', 'Evaluations', 'Evaluation')")
+                elif "viva" in et_l:
+                    loc_where.append("b.exam_type ILIKE '%%viva%%'")
+                elif "mid" in et_l:
+                    loc_where.append("b.exam_type ILIKE '%%mid%%'")
+                elif "end" in et_l:
+                    loc_where.append("b.exam_type ILIKE '%%end%%'")
+            if exam_count and exam_count.lower() != "all":
+                ec_clean = exam_count.strip()
+                num_match = re.search(r'\d+', ec_clean)
+                if num_match:
+                    num = num_match.group(0)
+                    if "viva" in ec_clean.lower() or (exam_type and "viva" in exam_type.lower()):
+                        loc_where.append("(b.exam_count ILIKE %(v1)s OR b.exam_count ILIKE %(v2)s OR b.exam_count ILIKE %(v3)s)")
+                        loc_params["v1"] = f"%Viva {num}%"
+                        loc_params["v2"] = f"%Viva-{num}%"
+                        loc_params["v3"] = f"%Viva{num}%"
+                    else:
+                        loc_where.append("(b.exam_count ILIKE %(e1)s OR b.exam_count ILIKE %(e2)s OR b.exam_count ILIKE %(e3)s OR b.exam_count ILIKE %(e4)s)")
+                        loc_params["e1"] = f"%Eval {num}%"
+                        loc_params["e2"] = f"%Evaluation {num}%"
+                        loc_params["e3"] = f"%Evaluation-{num}%"
+                        loc_params["e4"] = f"%Eval{num}%"
+                else:
+                    loc_where.append("b.exam_count ILIKE %(ec_pat)s")
+                    loc_params["ec_pat"] = f"%{ec_clean}%"
+            if tier and tier.lower() != "all":
+                t = tier.lower()
+                if "distinction" in t or "75" in t:
+                    loc_where.append("(r.marks_scored / r.maximum_marks) >= 0.75")
+                elif "first" in t or "60" in t:
+                    loc_where.append("(r.marks_scored / r.maximum_marks) >= 0.60 AND (r.marks_scored / r.maximum_marks) < 0.75")
+                elif "pass" in t or "40" in t:
+                    loc_where.append("(r.marks_scored / r.maximum_marks) >= 0.40 AND (r.marks_scored / r.maximum_marks) < 0.60")
+                elif "risk" in t or "fail" in t:
+                    loc_where.append("(r.marks_scored / r.maximum_marks) < 0.40")
+            if search and search.strip():
+                loc_where.append("(r.student_name ILIKE %(search)s OR r.email ILIKE %(search)s OR b.subject_name ILIKE %(search)s OR b.batch ILIKE %(search)s)")
+                loc_params["search"] = f"%{search.strip()}%"
+
+            loc_sql = f"""
+                SELECT 
+                    r.id::text,
+                    b.batch,
+                    b.semester,
+                    r.student_name,
+                    r.email,
+                    b.exam_date::text as exam_date,
+                    b.exam_type,
+                    b.exam_count,
+                    r.attendance::text,
+                    b.subject_name,
+                    r.maximum_marks::text,
+                    r.marks_scored::text,
+                    ROUND((r.marks_scored::numeric / NULLIF(r.maximum_marks::numeric, 0)) * 100, 1) as score_pct,
+                    CASE
+                        WHEN (r.marks_scored::numeric / NULLIF(r.maximum_marks::numeric, 0)) >= 0.75 THEN 'Distinction'
+                        WHEN (r.marks_scored::numeric / NULLIF(r.maximum_marks::numeric, 0)) >= 0.60 THEN 'First Class'
+                        WHEN (r.marks_scored::numeric / NULLIF(r.maximum_marks::numeric, 0)) >= 0.40 THEN 'Pass'
+                        ELSE 'At Risk'
+                    END as tier,
+                    r.feedback as feedback_summary,
+                    r.viva_criteria->>'progress_tracking' as question_one_progress_tracking,
+                    r.viva_criteria->>'technical_understanding' as question_two_technical_understanding,
+                    r.viva_criteria->>'problem_solving' as question_three_problem_solving_data_structures,
+                    r.viva_criteria->>'communication' as communication
+                FROM mis.academic_records r
+                JOIN mis.assessment_batches b ON b.id = r.batch_id
+                WHERE {' AND '.join(loc_where)}
+            """
+            l_rows = local_conn.execute(loc_sql, loc_params).fetchall()
+            for lr in l_rows:
+                d = dict(lr)
+                d["subject_name"] = clean_subject_title(d.get("subject_name", ""))
+                raw_et = (d.get("exam_type") or "").strip()
+                if raw_et in ("Evaluations", "Evaluation", "Internal Evaluation"):
+                    d["exam_type"] = "Weekly Evaluation"
+                local_records.append(d)
+    except Exception:
+        pass
+
+    if local_records:
+        if not records_rows:
+            # Custom subject or only local records exist
+            total_records = len(local_records)
+            return local_records[offset : offset + limit], total_records
+        else:
+            # Merge local records and warehouse records
+            total_records += len(local_records)
+            combined_rows = local_records + records_rows
+            return combined_rows[offset : offset + limit], total_records
+
+    return records_rows, total_records
+
+
+def fetch_local_analytics_rows(
+    cohort: str | None = None,
+    sem_filter: str | None = None,
+    batch_filter: str | None = None,
+    exam_type: str | None = None,
+    exam_count: str | None = None,
+    subject: str | None = None,
+    tier: str | None = None,
+    search: str | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch filtered local mis.academic_records rows for seamless chart/KPI merging."""
+    try:
+        with connection() as local_conn:
+            loc_where = ["r.deleted_at IS NULL", "b.deleted_at IS NULL", "r.maximum_marks > 0"]
+            loc_params: dict[str, Any] = {}
+            if subject and subject.lower() != "all":
+                target_ckey = canonical_subject_key(subject)
+                sub_rows = local_conn.execute(
+                    "SELECT DISTINCT subject_name FROM mis.assessment_batches WHERE deleted_at IS NULL"
+                ).fetchall()
+                matching_subs = [
+                    r["subject_name"]
+                    for r in sub_rows
+                    if canonical_subject_key(r["subject_name"]) == target_ckey
+                    or r["subject_name"].lower() == subject.lower()
+                    or subject.lower() in r["subject_name"].lower()
+                ]
+                if not matching_subs:
+                    return []
+                loc_where.append("b.subject_name = ANY(%(s_subs)s)")
+                loc_params["s_subs"] = matching_subs
+            if cohort and cohort.lower() != "all":
+                coh_match = re.search(r"\d{4}", cohort)
+                loc_where.append("b.cohort = %(coh)s")
+                loc_params["coh"] = coh_match.group(0) if coh_match else cohort
+            if sem_filter:
+                loc_where.append("b.semester ILIKE %(sem_f)s")
+                loc_params["sem_f"] = f"%{sem_filter}%"
+            if batch_filter:
+                loc_where.append("b.batch ILIKE %(bat_f)s")
+                loc_params["bat_f"] = f"%{batch_filter}%"
+            if exam_type and exam_type.lower() != "all":
+                if exam_type.lower() in ("evaluations", "evaluation", "weekly evaluation", "internal evaluation"):
+                    loc_where.append("b.exam_type IN ('Weekly Evaluation', 'Internal Evaluation', 'Evaluations', 'Evaluation')")
+                elif "viva" in exam_type.lower():
+                    loc_where.append("b.exam_type ILIKE '%%Viva%%'")
+                elif "mid" in exam_type.lower():
+                    loc_where.append("b.exam_type ILIKE '%%Mid%%'")
+                elif "end" in exam_type.lower():
+                    loc_where.append("b.exam_type ILIKE '%%End%%'")
+                else:
+                    loc_where.append("b.exam_type = %(et_f)s")
+                    loc_params["et_f"] = exam_type
+            if exam_count and exam_count.lower() != "all":
+                m = re.search(r"\d+", exam_count)
+                if m:
+                    loc_where.append("b.exam_count ~ %(ec_pat)s")
+                    loc_params["ec_pat"] = f"\\y{m.group(0)}\\y"
+                else:
+                    loc_where.append("b.exam_count = %(ec_f)s")
+                    loc_params["ec_f"] = exam_count
+            if tier and tier.lower() != "all":
+                if "distinction" in tier.lower() or "75" in tier:
+                    loc_where.append("(r.marks_scored / NULLIF(r.maximum_marks, 0)) >= 0.75")
+                elif "first" in tier.lower() or "60" in tier:
+                    loc_where.append("(r.marks_scored / NULLIF(r.maximum_marks, 0)) >= 0.60 AND (r.marks_scored / NULLIF(r.maximum_marks, 0)) < 0.75")
+                elif "pass" in tier.lower() or "40" in tier:
+                    loc_where.append("(r.marks_scored / NULLIF(r.maximum_marks, 0)) >= 0.40 AND (r.marks_scored / NULLIF(r.maximum_marks, 0)) < 0.60")
+                elif "risk" in tier.lower():
+                    loc_where.append("(r.marks_scored / NULLIF(r.maximum_marks, 0)) < 0.40")
+            if search:
+                loc_where.append("(r.student_name ILIKE %(sea_f)s OR r.email ILIKE %(sea_f)s OR b.subject_name ILIKE %(sea_f)s)")
+                loc_params["sea_f"] = f"%{search}%"
+            if from_date:
+                loc_where.append("b.exam_date >= %(fd)s")
+                loc_params["fd"] = from_date
+            if to_date:
+                loc_where.append("b.exam_date <= %(td)s")
+                loc_params["td"] = to_date
+
+            sql = f"""
+                SELECT
+                    b.subject_name,
+                    b.batch,
+                    b.exam_type,
+                    b.exam_count,
+                    r.email,
+                    r.marks_scored::float AS marks_scored,
+                    r.maximum_marks::float AS maximum_marks,
+                    ((r.marks_scored / NULLIF(r.maximum_marks, 0)) * 100)::float AS pct,
+                    r.attendance,
+                    r.viva_criteria
+                FROM mis.academic_records r
+                JOIN mis.assessment_batches b ON b.id = r.batch_id
+                WHERE {' AND '.join(loc_where)}
+            """
+            rows = local_conn.execute(sql, loc_params).fetchall()
+            out = []
+            for lr in rows:
+                d = dict(lr)
+                d["subject_name"] = clean_subject_title(d.get("subject_name") or "")
+                raw_et = (d.get("exam_type") or "").strip()
+                if raw_et in ("Evaluations", "Evaluation", "Internal Evaluation"):
+                    d["exam_type"] = "Weekly Evaluation"
+                out.append(d)
+            return out
+    except Exception:
+        return []
 
 
 @router.get("/performance")
 def academic_performance(
     f: Filters = Depends(filters),
     cohort: str | None = Query(default=None),
+    batch: str | None = Query(default=None),
     exam_type: str | None = Query(default=None),
     exam_count: str | None = Query(default=None),
     subject: str | None = Query(default=None),
@@ -585,6 +940,7 @@ def academic_performance(
 ):
     # Ensure parameter types when invoked directly in tests
     clean_cohort = cohort if isinstance(cohort, str) and cohort.lower() != "all" else None
+    clean_batch = batch if isinstance(batch, str) and batch.lower() != "all" else None
     clean_exam_type = exam_type if isinstance(exam_type, str) else None
     clean_exam_count = exam_count if isinstance(exam_count, str) and exam_count.lower() != "all" else None
     clean_subject = subject if isinstance(subject, str) else None
@@ -606,6 +962,8 @@ def academic_performance(
             subject=clean_subject,
             tier=clean_tier,
             search=clean_search,
+            batch=clean_batch,
+            cohort=clean_cohort,
         )
 
         # 1. KPIs
@@ -759,22 +1117,23 @@ def academic_performance(
             except Exception:
                 pass
 
-        batch_filter = None
+        global_batch_filter = None
         if f.batch_id:
             try:
                 b_row = conn.execute("SELECT name FROM batches WHERE id = %(bid)s", {"bid": f.batch_id}).fetchone()
                 if b_row and b_row[0]:
-                    batch_filter = b_row[0]
+                    global_batch_filter = b_row[0]
             except Exception:
                 pass
+        batch_filter = clean_batch or global_batch_filter
 
         subject_cards = fetch_subject_cards(
             conn,
             where_clause,
             params,
             sem_filter=sem_filter,
-            cohort_filter=None,
-            batch_filter=batch_filter,
+            cohort_filter=cohort_filter,
+            batch_filter=global_batch_filter,
             clean_subject=None,
             clean_search=None,
         )
@@ -803,7 +1162,185 @@ def academic_performance(
             "Viva",
             "End-Sem",
         ]
-        avail_subjs = sorted(list(set(c["subject_name"] for c in subject_cards)))
+
+        # Merge local mis.academic_records into KPIs and charts for full parity
+        local_analytics = fetch_local_analytics_rows(
+            cohort=cohort_filter,
+            sem_filter=sem_filter,
+            batch_filter=batch_filter,
+            exam_type=clean_exam_type,
+            exam_count=clean_exam_count,
+            subject=clean_subject,
+            tier=clean_tier,
+            search=clean_search,
+            from_date=f.from_date,
+            to_date=f.to_date,
+        )
+        if local_analytics:
+            wh_total = int(kpis.get("total_submissions") or 0)
+            loc_total = len(local_analytics)
+            new_total = wh_total + loc_total
+            loc_pcts = [float(r["pct"]) for r in local_analytics if r.get("pct") is not None]
+            loc_att = sum(1 for r in local_analytics if str(r.get("attendance") or "1") == "1")
+            loc_pass = sum(1 for p in loc_pcts if p >= 40.0)
+            loc_dist = sum(1 for p in loc_pcts if p >= 75.0)
+            loc_students = len({(r.get("email") or "").lower() for r in local_analytics if r.get("email")})
+            loc_subjects = {r["subject_name"] for r in local_analytics if r.get("subject_name")}
+
+            kpis["total_submissions"] = new_total
+            kpis["unique_students"] = int(kpis.get("unique_students") or 0) + loc_students
+            kpis["unique_subjects"] = int(kpis.get("unique_subjects") or 0) + len(loc_subjects)
+            if new_total > 0:
+                wh_avg = float(kpis.get("avg_score_pct") or 0.0)
+                wh_att = float(kpis.get("attendance_rate") or 0.0)
+                wh_pass = float(kpis.get("pass_rate") or 0.0)
+                wh_dist = float(kpis.get("distinction_rate") or 0.0)
+                kpis["avg_score_pct"] = round((wh_avg * wh_total + sum(loc_pcts)) / new_total, 1)
+                kpis["attendance_rate"] = round((wh_att * wh_total + loc_att * 100.0) / new_total, 1)
+                kpis["pass_rate"] = round((wh_pass * wh_total + loc_pass * 100.0) / new_total, 1)
+                kpis["distinction_rate"] = round((wh_dist * wh_total + loc_dist * 100.0) / new_total, 1)
+
+            # Merge grade_distribution
+            tier_names = [
+                "Distinction (>=75%)",
+                "First Class (60-74%)",
+                "Pass (40-59%)",
+                "At Risk (<40%)",
+            ]
+            tier_counts = {g["name"]: int(g["count"]) for g in grade_distribution}
+            for p in loc_pcts:
+                tname = tier_names[0] if p >= 75 else tier_names[1] if p >= 60 else tier_names[2] if p >= 40 else tier_names[3]
+                tier_counts[tname] = tier_counts.get(tname, 0) + 1
+            total_g = sum(tier_counts.values())
+            grade_distribution = [
+                {"name": tn, "count": tier_counts[tn], "percentage": round(tier_counts[tn] * 100.0 / total_g, 1) if total_g else 0.0}
+                for tn in tier_names if tier_counts.get(tn, 0) > 0
+            ]
+
+            # Merge subject_performance
+            sp_map: dict[str, dict[str, Any]] = {
+                s["name"]: {
+                    "name": s["name"],
+                    "count": int(s["count"]),
+                    "students": int(s["students"]),
+                    "score_sum": float(s["avg_score"] or 0.0) * int(s["count"]),
+                    "att_sum": float(s["attendance_rate"] or 0.0) * int(s["count"]) / 100.0,
+                    "pass_sum": float(s["pass_rate"] or 0.0) * int(s["count"]) / 100.0,
+                }
+                for s in subject_performance
+            }
+            for r in local_analytics:
+                sn = r["subject_name"]
+                pct = float(r["pct"] or 0.0)
+                att = 1.0 if str(r.get("attendance") or "1") == "1" else 0.0
+                pas = 1.0 if pct >= 40.0 else 0.0
+                if sn not in sp_map:
+                    sp_map[sn] = {"name": sn, "count": 0, "students": 0, "score_sum": 0.0, "att_sum": 0.0, "pass_sum": 0.0, "_emails": set()}
+                sp_map[sn]["count"] += 1
+                sp_map[sn]["score_sum"] += pct
+                sp_map[sn]["att_sum"] += att
+                sp_map[sn]["pass_sum"] += pas
+                if r.get("email"):
+                    sp_map[sn].setdefault("_emails", set()).add(r["email"].lower())
+            subject_performance = []
+            for v in sp_map.values():
+                c = v["count"]
+                extra_st = len(v.get("_emails", set()))
+                subject_performance.append({
+                    "name": v["name"],
+                    "count": c,
+                    "students": max(v["students"], extra_st) if v["students"] == 0 else v["students"] + extra_st,
+                    "avg_score": round(v["score_sum"] / c, 1) if c else 0.0,
+                    "attendance_rate": round(v["att_sum"] * 100.0 / c, 1) if c else 0.0,
+                    "pass_rate": round(v["pass_sum"] * 100.0 / c, 1) if c else 0.0,
+                })
+            subject_performance.sort(key=lambda x: x["avg_score"], reverse=True)
+
+            # Merge assessment_types
+            at_map: dict[str, dict[str, Any]] = {
+                a["name"]: {
+                    "name": a["name"],
+                    "count": int(a["count"]),
+                    "score_sum": float(a["avg_score"] or 0.0) * int(a["count"]),
+                    "att_sum": float(a["attendance_rate"] or 0.0) * int(a["count"]) / 100.0,
+                }
+                for a in assessment_types
+            }
+            for r in local_analytics:
+                et = r["exam_type"]
+                pct = float(r["pct"] or 0.0)
+                att = 1.0 if str(r.get("attendance") or "1") == "1" else 0.0
+                if et not in at_map:
+                    at_map[et] = {"name": et, "count": 0, "score_sum": 0.0, "att_sum": 0.0}
+                at_map[et]["count"] += 1
+                at_map[et]["score_sum"] += pct
+                at_map[et]["att_sum"] += att
+            assessment_types = [
+                {
+                    "name": v["name"],
+                    "count": v["count"],
+                    "avg_score": round(v["score_sum"] / v["count"], 1) if v["count"] else 0.0,
+                    "attendance_rate": round(v["att_sum"] * 100.0 / v["count"], 1) if v["count"] else 0.0,
+                }
+                for v in at_map.values()
+            ]
+            assessment_types.sort(key=lambda x: x["count"], reverse=True)
+
+            # Merge batch_comparison
+            bc_map: dict[str, dict[str, Any]] = {
+                b["name"]: {
+                    "name": b["name"],
+                    "count": int(b["count"]),
+                    "students": int(b["students"]),
+                    "score_sum": float(b["avg_score"] or 0.0) * int(b["count"]),
+                    "att_sum": float(b["attendance_rate"] or 0.0) * int(b["count"]) / 100.0,
+                }
+                for b in batch_comparison
+            }
+            for r in local_analytics:
+                bn = r["batch"]
+                pct = float(r["pct"] or 0.0)
+                att = 1.0 if str(r.get("attendance") or "1") == "1" else 0.0
+                if bn not in bc_map:
+                    bc_map[bn] = {"name": bn, "count": 0, "students": 0, "score_sum": 0.0, "att_sum": 0.0, "_emails": set()}
+                bc_map[bn]["count"] += 1
+                bc_map[bn]["score_sum"] += pct
+                bc_map[bn]["att_sum"] += att
+                if r.get("email"):
+                    bc_map[bn].setdefault("_emails", set()).add(r["email"].lower())
+            batch_comparison = [
+                {
+                    "name": v["name"],
+                    "count": v["count"],
+                    "students": v["students"] + len(v.get("_emails", set())),
+                    "avg_score": round(v["score_sum"] / v["count"], 1) if v["count"] else 0.0,
+                    "attendance_rate": round(v["att_sum"] * 100.0 / v["count"], 1) if v["count"] else 0.0,
+                }
+                for v in bc_map.values()
+            ]
+            batch_comparison.sort(key=lambda x: x["name"])
+
+            # Merge viva_skills
+            loc_vivas = [r for r in local_analytics if "viva" in (r.get("exam_type") or "").lower() and isinstance(r.get("viva_criteria"), dict)]
+            if loc_vivas:
+                wh_vc = int(viva_skills.get("viva_count") or 0)
+                new_vc = wh_vc + len(loc_vivas)
+                for field in ("progress_tracking", "technical_understanding", "problem_solving", "communication"):
+                    vals = [float(r["viva_criteria"][field]) for r in loc_vivas if r["viva_criteria"].get(field) is not None]
+                    if vals:
+                        wh_val = float(viva_skills.get(field) or 0.0)
+                        viva_skills[field] = round((wh_val * wh_vc + sum(vals)) / (wh_vc + len(vals)), 2)
+                viva_skills["viva_count"] = new_vc
+
+        catalog_subjs = []
+        try:
+            with connection() as local_conn:
+                cat_rows = local_conn.execute("SELECT DISTINCT subject_name FROM mis.subject_catalog").fetchall()
+                catalog_subjs = [clean_subject_title(r["subject_name"]) for r in cat_rows if r.get("subject_name")]
+        except Exception:
+            pass
+
+        avail_subjs = sorted(list(set([c["subject_name"] for c in subject_cards] + catalog_subjs)))
         avail_cohorts = sorted(list(set(c["cohort"] for c in subject_cards if c.get("cohort") and c["cohort"] != "General")))
 
         # Compute dynamically available iterations for evals and vivas
@@ -812,6 +1349,7 @@ def academic_performance(
         try:
             where_iter = ["length(trim(exam_count)) > 0"]
             params_iter: dict[str, Any] = {}
+            wh_has_subject = True
             if clean_subject:
                 target_ckey = canonical_subject_key(clean_subject)
                 raw_rows = conn.execute("SELECT DISTINCT subject_name FROM internal_data.exams_latest WHERE length(trim(subject_name)) > 2").fetchall()
@@ -819,23 +1357,76 @@ def academic_performance(
                 if matching_subjs:
                     where_iter.append("subject_name = ANY(%(s_list)s)")
                     params_iter["s_list"] = matching_subjs
+                else:
+                    wh_has_subject = False
             if cohort_filter:
                 coh_match = re.search(r'\d{4}', cohort_filter)
                 if coh_match:
                     where_iter.append("batch LIKE %(c_pat)s")
                     params_iter["c_pat"] = f"{coh_match.group(0)}%"
 
-            iter_sql = f"SELECT DISTINCT exam_type, exam_count FROM internal_data.exams_latest WHERE {' AND '.join(where_iter)}"
-            iter_rows = conn.execute(iter_sql, params_iter).fetchall()
+            eval_nums = []
+            viva_nums = []
+            if wh_has_subject:
+                iter_sql = f"SELECT DISTINCT exam_type, exam_count FROM internal_data.exams_latest WHERE {' AND '.join(where_iter)}"
+                iter_rows = conn.execute(iter_sql, params_iter).fetchall()
+                eval_nums = [int(re.search(r'\d+', r['exam_count']).group(0)) for r in iter_rows if r['exam_type'] in ('Evaluations', 'Evaluation') and re.search(r'\d+', r['exam_count'])]
+                viva_nums = [int(re.search(r'\d+', r['exam_count']).group(0)) for r in iter_rows if 'viva' in r['exam_type'].lower() and re.search(r'\d+', r['exam_count'])]
 
-            eval_nums = sorted(list(set(int(re.search(r'\d+', r['exam_count']).group(0)) for r in iter_rows if r['exam_type'] in ('Evaluations', 'Evaluation') and re.search(r'\d+', r['exam_count']))))
-            viva_nums = sorted(list(set(int(re.search(r'\d+', r['exam_count']).group(0)) for r in iter_rows if 'viva' in r['exam_type'].lower() and re.search(r'\d+', r['exam_count']))))
+            # Also check local assessment_batches (filtered by subject & cohort if set)
+            try:
+                with connection() as local_conn:
+                    loc_iter_where = ["deleted_at IS NULL"]
+                    loc_iter_params: dict[str, Any] = {}
+                    if cohort_filter:
+                        loc_iter_where.append("cohort = %(coh)s")
+                        loc_iter_params["coh"] = cohort_filter
+                    loc_rows = local_conn.execute(
+                        f"SELECT DISTINCT subject_name, exam_type, exam_count FROM mis.assessment_batches WHERE {' AND '.join(loc_iter_where)}",
+                        loc_iter_params,
+                    ).fetchall()
+                    for lr in loc_rows:
+                        if clean_subject:
+                            t_ckey = canonical_subject_key(clean_subject)
+                            l_sub = lr.get("subject_name") or ""
+                            if canonical_subject_key(l_sub) != t_ckey and clean_subject.lower() not in l_sub.lower():
+                                continue
+                        ec = lr.get("exam_count") or ""
+                        et = lr.get("exam_type") or ""
+                        m = re.search(r'\d+', ec)
+                        if m:
+                            val = int(m.group(0))
+                            if "viva" in et.lower() or "viva" in ec.lower():
+                                viva_nums.append(val)
+                            else:
+                                eval_nums.append(val)
+            except Exception:
+                pass
+
+            eval_nums = sorted(list(set(eval_nums)))
+            viva_nums = sorted(list(set(viva_nums)))
 
             avail_eval_counts = [f"Eval {n}" for n in eval_nums] if eval_nums else ["Eval 1", "Eval 2", "Eval 3", "Eval 4", "Eval 5", "Eval 6"]
             avail_viva_counts = [f"Viva {n}" for n in viva_nums] if viva_nums else ["Viva 1", "Viva 2", "Viva 3"]
         except Exception:
             avail_eval_counts = ["Eval 1", "Eval 2", "Eval 3", "Eval 4", "Eval 5", "Eval 6"]
             avail_viva_counts = ["Viva 1", "Viva 2", "Viva 3"]
+
+        avail_batches_set: set[str] = set()
+        for c in subject_cards:
+            if cohort_filter and c.get("cohort") and c["cohort"] != cohort_filter:
+                continue
+            if clean_subject:
+                if canonical_subject_key(c["subject_name"]) != canonical_subject_key(clean_subject) and clean_subject.lower() not in c["subject_name"].lower():
+                    continue
+            for b_item in (c.get("batches") or "").split(","):
+                b_clean = b_item.strip()
+                if not b_clean:
+                    continue
+                if cohort_filter and not b_clean.startswith(cohort_filter):
+                    continue
+                avail_batches_set.add(b_clean)
+        avail_batches = sorted(avail_batches_set)
 
         return {
             "kpis": kpis,
@@ -858,7 +1449,138 @@ def academic_performance(
                 "exam_types": avail_types,
                 "subjects": avail_subjs,
                 "cohorts": avail_cohorts,
+                "batches": avail_batches,
                 "eval_counts": avail_eval_counts,
                 "viva_counts": avail_viva_counts,
             },
         }
+
+
+def _csv_cell(value: Any) -> str:
+    text = "" if value is None else str(value)
+    return "'" + text if text.lstrip().startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+
+@router.get("/export")
+def export_academic_csv(
+    f: Filters = Depends(filters),
+    cohort: str | None = Query(default=None),
+    batch: str | None = Query(default=None),
+    exam_type: str | None = Query(default=None),
+    exam_count: str | None = Query(default=None),
+    subject: str | None = Query(default=None),
+    tier: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    sort_by: str = Query(default="date_desc", pattern="^(date_desc|date_asc|score_desc|score_asc|name_asc)$"),
+    user=Depends(current_user),
+):
+    """Export all academic performance records matching the active global and local filters."""
+    clean_cohort = cohort if isinstance(cohort, str) and cohort.lower() != "all" else None
+    clean_batch = batch if isinstance(batch, str) and batch.lower() != "all" else None
+    clean_exam_type = exam_type if isinstance(exam_type, str) else None
+    clean_exam_count = exam_count if isinstance(exam_count, str) and exam_count.lower() != "all" else None
+    clean_subject = subject if isinstance(subject, str) else None
+    clean_tier = tier if isinstance(tier, str) else None
+    clean_search = search if isinstance(search, str) else None
+    clean_sort_by = sort_by if isinstance(sort_by, str) else "date_desc"
+
+    with read_connection("internal_data.exams_latest") as conn:
+        cohort_filter = clean_cohort
+        if not cohort_filter and f.graduation_year_id:
+            try:
+                gy_row = conn.execute("SELECT start_year FROM graduation_years WHERE id = %(gyid)s", {"gyid": f.graduation_year_id}).fetchone()
+                if gy_row and gy_row[0]:
+                    cohort_filter = str(gy_row[0])
+            except Exception:
+                pass
+
+        sem_filter = None
+        if f.semester_id:
+            try:
+                sem_row = conn.execute("SELECT number FROM semesters WHERE id = %(sid)s", {"sid": f.semester_id}).fetchone()
+                if sem_row and sem_row[0]:
+                    sem_filter = f"SEM {sem_row[0]}"
+            except Exception:
+                pass
+
+        batch_filter = clean_batch
+        if not batch_filter and f.batch_id:
+            try:
+                b_row = conn.execute("SELECT name FROM batches WHERE id = %(bid)s", {"bid": f.batch_id}).fetchone()
+                if b_row and b_row[0]:
+                    batch_filter = b_row[0]
+            except Exception:
+                pass
+
+        rows, _ = fetch_student_records(
+            conn,
+            subject=clean_subject,
+            cohort=cohort_filter,
+            sem_filter=sem_filter,
+            batch_filter=batch_filter,
+            exam_type=clean_exam_type,
+            exam_count=clean_exam_count,
+            tier=clean_tier,
+            search=clean_search,
+            from_date=f.from_date,
+            to_date=f.to_date,
+            page=1,
+            page_size=100000,
+            sort_by=clean_sort_by,
+        )
+
+    def generate_csv():
+        stream = io.StringIO()
+        writer = csv.writer(stream)
+        writer.writerow([
+            "Student Name",
+            "Email",
+            "Batch",
+            "Semester",
+            "Subject",
+            "Assessment Type",
+            "Assessment Count",
+            "Exam Date",
+            "Attendance",
+            "Marks Scored",
+            "Max Marks",
+            "Score %",
+            "Performance Tier",
+            "Feedback Summary",
+        ])
+        yield stream.getvalue()
+        stream.seek(0)
+        stream.truncate(0)
+        for idx, r in enumerate(rows):
+            att_val = str(r.get("attendance") or "")
+            att_label = "Present" if att_val == "1" else "Absent" if att_val == "0" else "Excused"
+            feedback = str(r.get("feedback_summary") or "").replace("\n", " ").replace("\r", " ")
+            writer.writerow([
+                _csv_cell(r.get("student_name") or ""),
+                _csv_cell(r.get("email") or ""),
+                _csv_cell(r.get("batch") or ""),
+                _csv_cell(r.get("semester") or ""),
+                _csv_cell(r.get("subject_name") or ""),
+                _csv_cell(r.get("exam_type") or ""),
+                _csv_cell(r.get("exam_count") or ""),
+                _csv_cell(r.get("exam_date") or ""),
+                _csv_cell(att_label),
+                _csv_cell(r.get("marks_scored") if r.get("marks_scored") is not None else ""),
+                _csv_cell(r.get("maximum_marks") if r.get("maximum_marks") is not None else ""),
+                _csv_cell(f"{r.get('score_pct') or 0}%"),
+                _csv_cell(r.get("tier") or ""),
+                _csv_cell(feedback),
+            ])
+            if (idx + 1) % 500 == 0:
+                yield stream.getvalue()
+                stream.seek(0)
+                stream.truncate(0)
+        if stream.tell() > 0:
+            yield stream.getvalue()
+
+    filename = f"academic_performance_{date.today().isoformat()}.csv"
+    return StreamingResponse(
+        generate_csv(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

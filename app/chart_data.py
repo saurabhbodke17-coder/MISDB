@@ -345,7 +345,7 @@ class ChartContext:
                     return dataset(
                         rows,
                         unit=" students",
-                        title="Absolute attendance · batch × day",
+                        title="Daily Student Attendance Count by Batch",
                         heatmap_mode="absolute",
                         note="Each subject-session is shown separately. Repeated subjects on the same day remain separate, with their own attended and eligible counts.",
                     )
@@ -363,7 +363,7 @@ class ChartContext:
                 return dataset(
                     rows,
                     unit=" students",
-                    title="Unique attenders · batch × day",
+                    title="Unique Students Attending Each Day by Batch",
                     heatmap_mode="unique",
                     note="Each cell shows distinct students marked present / current active batch strength. A student attending multiple sessions that day is counted once.",
                 )
@@ -659,6 +659,22 @@ class ChartContext:
                     plot_limit=10,
                 )
         if domain == "attendance":
+            if mode == "student_subject_buckets":
+                return group_chart(
+                    "student_subject_attendance",
+                    f,
+                    "bucket",
+                    note="Student-subject attendance records grouped by attendance bucket. Click any bar to filter the table below.",
+                )
+            if mode == "student_subject_avg":
+                return group_chart(
+                    "student_subject_attendance",
+                    f,
+                    "subject",
+                    expression="round(avg(attendance), 1)",
+                    unit="%",
+                    note="Average student attendance percentage by subject. Click any subject bar to filter the table below.",
+                )
             if mode == "overall_daily":
                 sql = f"""WITH scoped_batches AS ({BATCH_SCOPE}),
                 academic_bounds AS (
@@ -1285,6 +1301,24 @@ class ChartContext:
             )
         if domain == "communications":
             source = "parents" if mode.endswith("parent") else "announcements"
+            if mode == "weekly_parent":
+                return group_chart(
+                    source,
+                    f,
+                    "date_trunc('week',date)::date",
+                    series={
+                        "Inquiries": "count(*)",
+                        "Resolved": "count(*) FILTER(WHERE status IN ('resolved','completed'))",
+                    },
+                    note="Weekly inbound parent callback & inquiry volume from LMS (callback_requests).",
+                )
+            if mode == "parent":
+                return group_chart(
+                    source,
+                    f,
+                    "initcap(coalesce(status,'pending'))",
+                    note="Breakdown of inbound parent callback & inquiry requests by status (callback_requests).",
+                )
             if mode.startswith("weekly_"):
                 return group_chart(
                     source,
@@ -1299,6 +1333,104 @@ class ChartContext:
                 "'Portal publication'",
                 note="These source tables contain portal publications only. Email, SMS, WhatsApp and call delivery histories are not supplied.",
             )
+        if domain == "governance":
+            if mode == "access_by_role":
+                return group_chart(
+                    "gov_access_scopes",
+                    f,
+                    "role",
+                    note="Access permission entries grouped by user role. Click any bar to filter the permissions table below.",
+                )
+            if mode == "access_by_page":
+                return group_chart(
+                    "gov_access_scopes",
+                    f,
+                    "page_access",
+                    note="Access permissions grouped by LMS feature page. Click any bar to inspect who has access.",
+                )
+            if mode == "approvals_status":
+                return group_chart(
+                    "gov_approvals",
+                    f,
+                    "status",
+                    note="Assignment approval status breakdown (Approved vs Pending vs Rejected). Click a bar to filter.",
+                )
+            if mode == "approvals_by_batch":
+                return group_chart(
+                    "gov_approvals",
+                    f,
+                    "batch",
+                    note="Submitted assignments grouped by batch. Click a bar to inspect those assignments.",
+                )
+            if mode == "exemptions_by_domain":
+                return group_chart(
+                    "gov_exemptions",
+                    f,
+                    "domain",
+                    note="Exempted email accounts grouped by email domain. Click a bar to filter the list below.",
+                )
+        if domain == "tech":
+            if mode == "live_status":
+                return group_chart(
+                    "tech_live_sessions",
+                    f,
+                    "status",
+                    note="Live class rooms grouped by status (ended, live, scheduled). Click any bar to filter the sessions below.",
+                )
+            if mode == "recording_coverage":
+                return group_chart(
+                    "tech_live_sessions",
+                    f,
+                    "recording",
+                    note="Cloud recording availability across live class sessions. Click any bar to inspect those sessions.",
+                )
+            if mode == "auth_outcomes":
+                return group_chart(
+                    "tech_auth_sessions",
+                    f,
+                    "state",
+                    note="User login sessions grouped by lifecycle state and security events (such as token reuse detected). Click a bar to filter.",
+                )
+            if mode == "auth_daily":
+                return group_chart(
+                    "tech_auth_sessions",
+                    f,
+                    "date::date",
+                    series={"Sessions": "count(*)"},
+                    note="Daily user login sessions created across web and mobile.",
+                )
+            if mode == "otp_status":
+                return group_chart(
+                    "tech_otp",
+                    f,
+                    "status",
+                    note="OTP verification success vs expired or unused attempts. Click a bar to inspect those records.",
+                )
+            if mode == "otp_daily":
+                return group_chart(
+                    "tech_otp",
+                    f,
+                    "date::date",
+                    series={
+                        "Verified": "count(*) FILTER(WHERE status='Verified')",
+                        "Unused": "count(*) FILTER(WHERE status<>'Verified')",
+                    },
+                    note="Daily OTP verification volume.",
+                )
+            if mode == "device_platform":
+                return group_chart(
+                    "tech_devices",
+                    f,
+                    "platform",
+                    note="Registered user devices grouped by OS platform (Android vs iOS). Click a bar to filter the device list.",
+                )
+            if mode == "device_push":
+                return group_chart(
+                    "tech_devices",
+                    f,
+                    "push_notifications",
+                    note="Push notification token readiness across registered user devices. Click a bar to filter.",
+                )
         if domain == "support":
             return self.support(mode)
         if domain == "tasks":
@@ -1527,62 +1659,62 @@ def charts(
             if spec["id"] == "trends-1":
                 metric_series_titles = {
                     "feedback": f"{interval_str} Mentor Feedback Rating Trend",
-                    "att": f"{interval_str} Student Attendance Trend",
-                    "ontime": f"{interval_str} On-Time Class Delivery Trend",
-                    "missed": f"{interval_str} Missed-Class Rate Trend",
-                    "assess": f"{interval_str} Assignment Completion Trend",
-                    "score": f"{interval_str} Average Assessment Score Trend",
-                    "slaIssue": f"{interval_str} Support Ticket SLA Compliance Trend",
-                    "taskOn": f"{interval_str} Task On-Time Completion Trend",
+                    "att": f"{interval_str} Student Attendance Rate Trend",
+                    "ontime": f"{interval_str} Classes Started On Time (%) Trend",
+                    "missed": f"{interval_str} Missed Classes Rate Trend",
+                    "assess": f"{interval_str} Assignment Completion Rate Trend",
+                    "score": f"{interval_str} Average Student Score Trend",
+                    "slaIssue": f"{interval_str} Support Tickets Resolved On Time (%)",
+                    "taskOn": f"{interval_str} Tasks Completed On Time (%) Trend",
                 }
-                chart_item["title"] = metric_series_titles.get(m, f"{interval_str} Metric Performance Trend")
+                chart_item["title"] = metric_series_titles.get(m, f"{interval_str} Performance Trend")
             elif spec["id"] == "trends-2":
                 metric_batch_titles = {
                     "feedback": "Mentor Feedback Rating by Batch",
                     "att": "Student Attendance Rate by Batch",
-                    "ontime": "On-Time Class Delivery Rate by Batch",
-                    "missed": "Missed-Class Rate by Batch",
+                    "ontime": "Classes Started On Time (%) by Batch",
+                    "missed": "Missed Classes Rate by Batch",
                     "assess": "Assignment Completion Rate by Batch",
-                    "score": "Average Assessment Score by Batch",
-                    "slaIssue": "Support SLA Compliance by Batch",
-                    "taskOn": "Task On-Time Completion by Batch",
+                    "score": "Average Student Score by Batch",
+                    "slaIssue": "Support Tickets Resolved On Time by Batch",
+                    "taskOn": "Tasks Completed On Time by Batch",
                 }
-                chart_item["title"] = metric_batch_titles.get(m, "Ranking by Batch")
+                chart_item["title"] = metric_batch_titles.get(m, "Comparison by Batch")
             elif spec["id"] == "trends-3":
                 metric_mentor_titles = {
-                    "feedback": "Mentor Feedback Rating by Faculty",
+                    "feedback": "Mentor Feedback Rating by Faculty Member",
                     "att": "Student Attendance Rate by Mentor",
-                    "ontime": "On-Time Delivery Rate by Mentor",
+                    "ontime": "Classes Started On Time (%) by Mentor",
                     "missed": "Missed Class Sessions by Mentor",
                     "assess": "Assignment Completion Rate by Mentor",
-                    "score": "Average Assessment Score by Mentor",
-                    "slaIssue": "Support SLA Compliance by Owner",
-                    "taskOn": "Task On-Time Completion by Assignee",
+                    "score": "Average Student Score by Mentor",
+                    "slaIssue": "Support Tickets Resolved On Time by Staff",
+                    "taskOn": "Tasks Completed On Time by Staff Member",
                 }
-                chart_item["title"] = metric_mentor_titles.get(m, "Ranking by Mentor")
+                chart_item["title"] = metric_mentor_titles.get(m, "Comparison by Mentor")
             elif spec["id"] == "trends-4":
                 metric_subject_titles = {
                     "feedback": "Mentor Feedback Rating by Subject",
                     "att": "Student Attendance Rate by Subject",
-                    "ontime": "On-Time Delivery Rate by Subject",
+                    "ontime": "Classes Started On Time (%) by Subject",
                     "missed": "Missed Class Sessions by Subject",
                     "assess": "Assignment Completion Rate by Subject",
-                    "score": "Average Assessment Score by Subject",
-                    "slaIssue": "Support SLA Compliance by Category",
-                    "taskOn": "Task On-Time Completion by Category",
+                    "score": "Average Student Score by Subject",
+                    "slaIssue": "Support Tickets Resolved On Time by Category",
+                    "taskOn": "Tasks Completed On Time by Category",
                 }
-                chart_item["title"] = metric_subject_titles.get(m, "Ranking by Subject")
+                chart_item["title"] = metric_subject_titles.get(m, "Comparison by Subject")
             elif spec["id"] == "trends-5":
                 metric_heatmap_titles = {
-                    "feedback": "Mentor Feedback Rating Heatmap (Batch × Timeline)",
-                    "att": "Student Attendance Heatmap (Batch × Timeline)",
-                    "ontime": "On-Time Delivery Heatmap (Batch × Timeline)",
-                    "missed": "Missed-Class Rate Heatmap (Batch × Timeline)",
-                    "assess": "Assignment Completion Heatmap (Batch × Timeline)",
-                    "score": "Assessment Score Heatmap (Batch × Timeline)",
-                    "slaIssue": "Support SLA Compliance Heatmap (Batch × Timeline)",
-                    "taskOn": "Task Completion Heatmap (Batch × Timeline)",
+                    "feedback": "Mentor Feedback Rating by Batch Over Time",
+                    "att": "Student Attendance Rate by Batch Over Time",
+                    "ontime": "Classes Started On Time (%) by Batch Over Time",
+                    "missed": "Missed Classes Rate by Batch Over Time",
+                    "assess": "Assignment Completion Rate by Batch Over Time",
+                    "score": "Average Student Score by Batch Over Time",
+                    "slaIssue": "Support Tickets Resolved On Time by Batch Over Time",
+                    "taskOn": "Tasks Completed On Time by Batch Over Time",
                 }
-                chart_item["title"] = metric_heatmap_titles.get(m, "Heatmap · Batch × Timeline")
+                chart_item["title"] = metric_heatmap_titles.get(m, "Batch Performance Over Time")
         result.append(chart_item)
     return {"charts": result, "metric": metric, "granularity": granularity}
