@@ -111,3 +111,174 @@ def test_trends_score_metric(client):
     for chart in charts:
         assert chart["status"] == "available"
         assert len(chart["rows"]) > 0
+
+
+def test_marks_management_catalog_and_cohorts(client):
+    res = client.get("/api/academic/catalog-subjects", headers=HEADERS)
+    assert res.status_code == 200
+    subjects = res.json()["subjects"]
+    assert len(subjects) > 5
+    assert any("Frontend" in s["subject_name"] for s in subjects)
+
+    res_cb = client.get("/api/academic/cohort-batches", headers=HEADERS)
+    assert res_cb.status_code == 200
+    cb_data = res_cb.json()
+    assert "cohorts" in cb_data
+    assert "batches_by_cohort" in cb_data
+    assert "2024" in cb_data["cohorts"]
+
+
+def test_marks_management_iteration_options(client):
+    res = client.get(
+        "/api/academic/iteration-options?subject_name=Advanced%20Frontend%20Development%20-%20Sem%202&cohort=2024&batch=2024%20A&exam_type=Weekly%20Evaluation",
+        headers=HEADERS,
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "existing_iterations" in data
+    assert "next_suggested" in data
+    # Eval 1..3 exist for 2024 A in warehouse, so next suggested should be Eval 4
+    assert data["next_suggested"] in ("Eval 4", "Eval 1")
+
+
+def test_marks_management_template_csv(client):
+    res = client.get(
+        "/api/academic/template-csv?cohort=2024&batch=2024%20A&exam_type=Weekly%20Evaluation&exam_count=Eval%204&max_marks=100&format=csv",
+        headers=HEADERS,
+    )
+    assert res.status_code == 200
+    assert "text/csv" in res.headers["content-type"]
+    csv_text = res.text
+    assert "student_name,email" in csv_text
+    assert len(csv_text.splitlines()) > 5
+
+
+def test_marks_management_upload_view_delete_cycle(client):
+    # 1. Upload marks for Eval 4
+    payload = {
+        "subject_name": "Advanced Frontend Development - Sem 2",
+        "cohort": "2024",
+        "semester": "SEM 2",
+        "batch": "2024 A",
+        "exam_type": "Weekly Evaluation",
+        "exam_count": "Eval 4",
+        "maximum_marks": 100.0,
+        "exam_date": "2026-04-20",
+        "overwrite": True,
+        "records": [
+            {
+                "student_name": "Test Student Alpha",
+                "email": "alpha.test@polariscampus.com",
+                "roll_number": "R-901",
+                "marks_scored": 88.5,
+                "maximum_marks": 100.0,
+                "attendance": "1",
+                "remarks": "Excellent react state work",
+            },
+            {
+                "student_name": "Test Student Beta",
+                "email": "beta.test@polariscampus.com",
+                "roll_number": "R-902",
+                "marks_scored": 35.0,
+                "maximum_marks": 100.0,
+                "attendance": "1",
+                "remarks": "Needs help with hooks",
+            },
+        ],
+    }
+
+    res_upload = client.post("/api/academic/upload-marks", json=payload, headers=HEADERS)
+    assert res_upload.status_code == 200
+    batch_info = res_upload.json()
+    assert batch_info["status"] == "ok"
+    batch_id = batch_info["batch_id"]
+
+    # 2. Check that manage-batches lists this upload
+    res_list = client.get("/api/academic/manage-batches", headers=HEADERS)
+    assert res_list.status_code == 200
+    batches = res_list.json()["batches"]
+    assert any(b["id"] == batch_id for b in batches)
+
+    # 3. Check that the record is queryable via academic performance records
+    res_perf = client.get(
+        "/api/academic/performance?subject=Advanced%20Frontend%20Development%20-%20Sem%202&cohort=2024&exam_count=Eval%204",
+        headers=HEADERS,
+    )
+    assert res_perf.status_code == 200
+    records = res_perf.json()["records"]
+    assert any(r["email"] == "alpha.test@polariscampus.com" for r in records)
+
+    # 4. Delete the batch
+    res_del = client.delete(f"/api/academic/batch/{batch_id}", headers=HEADERS)
+    assert res_del.status_code == 200
+    assert res_del.json()["status"] == "deleted"
+
+    # 5. Confirm it no longer shows up in manage-batches
+    res_list2 = client.get("/api/academic/manage-batches", headers=HEADERS)
+    assert not any(b["id"] == batch_id for b in res_list2.json()["batches"])
+
+
+def test_marks_management_parse_xlsx_and_numbers(client):
+    import io
+    import openpyxl
+    import numbers_parser
+
+    # 1. Test parsing XLSX file
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Student Name", "Email", "Marks Scored", "Maximum Marks", "Attendance", "Remarks"])
+    ws.append(["Excel Candidate", "excel.cand@polariscampus.com", 91.5, 100, 1, "Well done"])
+    xlsx_bytes = io.BytesIO()
+    wb.save(xlsx_bytes)
+    xlsx_bytes.seek(0)
+
+    res_xlsx = client.post(
+        "/api/academic/parse-file",
+        files={"file": ("test_marks.xlsx", xlsx_bytes.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        headers=HEADERS,
+    )
+    assert res_xlsx.status_code == 200
+    xlsx_data = res_xlsx.json()
+    assert xlsx_data["format"] == "xlsx"
+    assert len(xlsx_data["records"]) == 1
+    assert xlsx_data["records"][0]["student_name"] == "Excel Candidate"
+    assert xlsx_data["records"][0]["marks_scored"] == 91.5
+
+    # 2. Test parsing Numbers file
+    doc = numbers_parser.Document()
+    t = doc.sheets[0].tables[0]
+    headers_list = ["Student Name", "Email", "Marks Scored", "Maximum Marks", "Attendance", "Remarks"]
+    for col, h in enumerate(headers_list):
+        t.write(0, col, h)
+    t.write(1, 0, "Apple Numbers Candidate")
+    t.write(1, 1, "mac.numbers@polariscampus.com")
+    t.write(1, 2, 87.0)
+    t.write(1, 3, 100.0)
+    t.write(1, 4, 1.0)
+    t.write(1, 5, "Mac Numbers verified")
+    
+    num_path = "/tmp/test_parse_unit.numbers"
+    doc.save(num_path)
+    with open(num_path, "rb") as f:
+        num_bytes = f.read()
+
+    res_num = client.post(
+        "/api/academic/parse-file",
+        files={"file": ("test_marks.numbers", num_bytes, "application/vnd.apple.numbers")},
+        headers=HEADERS,
+    )
+    assert res_num.status_code == 200
+    num_data = res_num.json()
+    assert num_data["format"] == "numbers"
+    assert len(num_data["records"]) == 1
+    assert num_data["records"][0]["student_name"] == "Apple Numbers Candidate"
+    assert num_data["records"][0]["marks_scored"] == 87.0
+
+    # 3. Test template in XLSX format
+    res_tmpl_xlsx = client.get(
+        "/api/academic/template-csv?cohort=2024&batch=2024%20A&exam_type=Weekly%20Evaluation&exam_count=Eval%204&format=xlsx",
+        headers=HEADERS,
+    )
+    assert res_tmpl_xlsx.status_code == 200
+    assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in res_tmpl_xlsx.headers["content-type"]
+    assert len(res_tmpl_xlsx.content) > 1000

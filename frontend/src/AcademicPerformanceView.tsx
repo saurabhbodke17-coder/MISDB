@@ -10,6 +10,8 @@ import {
   X,
   ArrowRight,
   HelpCircle,
+  Upload,
+  Layers,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -23,8 +25,9 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { api, queryString } from './api';
-import type { Filters, Row } from './api';
+import type { Filters, Row, User } from './api';
 import { Card, Loading, ErrorState, Badge } from './components';
+import { UploadMarksModal, ManageBatchesModal } from './AcademicMarksManagement';
 
 export interface SubjectCard {
   id: string;
@@ -105,6 +108,7 @@ export interface AcademicPerformanceApiResponse {
     exam_types: string[];
     subjects: string[];
     cohorts?: string[];
+    batches?: string[];
     eval_counts?: string[];
     viva_counts?: string[];
   };
@@ -115,9 +119,15 @@ interface AcademicPerformanceViewProps {
   activeTab?: string;
   onOpen?: (source: string, row: Row) => void;
   setToast?: (msg: string) => void;
+  user?: User;
 }
 
-export function AcademicPerformanceView({ filters, activeTab = 'overview', setToast }: AcademicPerformanceViewProps) {
+export function AcademicPerformanceView({ filters, activeTab = 'overview', setToast, user }: AcademicPerformanceViewProps) {
+  // Superadmin marks management modals state
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [manageBatchesOpen, setManageBatchesOpen] = useState(false);
+  const isSuperadmin = user?.role === 'superadmin' || user?.role === 'admin';
+
   // Local state for internal tab switching
   const [localTab, setLocalTab] = useState<string | null>(null);
   const effectiveTab = localTab || activeTab;
@@ -138,6 +148,7 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
   const [selectedIteration, setSelectedIteration] = useState('all');
   const [selectedSubject, setSelectedSubject] = useState('all');
   const [selectedCohort, setSelectedCohort] = useState('all');
+  const [selectedBatch, setSelectedBatch] = useState('all');
   const [selectedTier, setSelectedTier] = useState('all');
   const [sortBy, setSortBy] = useState('date_desc');
   const [page, setPage] = useState(1);
@@ -153,20 +164,13 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
     };
     if (selectedExamType !== 'all') q.exam_type = selectedExamType;
     if (selectedIteration !== 'all') q.exam_count = selectedIteration;
-    if (selectedSubject !== 'all') {
-      q.subject = selectedSubject;
-      delete q.from_date;
-      delete q.to_date;
-    }
-    if (selectedCohort !== 'all') {
-      q.cohort = selectedCohort;
-      delete q.from_date;
-      delete q.to_date;
-    }
+    if (selectedSubject !== 'all') q.subject = selectedSubject;
+    if (selectedCohort !== 'all') q.cohort = selectedCohort;
+    if (selectedBatch !== 'all') q.batch = selectedBatch;
     if (selectedTier !== 'all') q.tier = selectedTier;
     if (searchTerm.trim()) q.search = searchTerm.trim();
     return q;
-  }, [filters, page, sortBy, selectedExamType, selectedIteration, selectedSubject, selectedCohort, selectedTier, searchTerm]);
+  }, [filters, page, sortBy, selectedExamType, selectedIteration, selectedSubject, selectedCohort, selectedBatch, selectedTier, searchTerm]);
 
   const { data, isLoading, isError, error, refetch } = useQuery<AcademicPerformanceApiResponse>({
     queryKey: ['academic-performance', queryParams],
@@ -262,55 +266,51 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
     return [];
   }, [isWeeklyEvalSelected, isVivaSelected, data?.filter_options?.eval_counts, data?.filter_options?.viva_counts]);
 
-  // CSV Export
-  const handleExportCSV = () => {
-    if (!records.length) {
-      if (setToast) setToast('No records to export');
-      return;
+  const [isExporting, setIsExporting] = useState(false);
+
+  // CSV Export (streams all matching filtered records from backend, not just page 1)
+  const handleExportCSV = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    if (setToast) setToast('Preparing full CSV export…');
+    try {
+      const params = new URLSearchParams();
+      if (filters.graduation_year_id) params.set('graduation_year_id', filters.graduation_year_id);
+      if (filters.semester_id) params.set('semester_id', filters.semester_id);
+      if (filters.batch_id) params.set('batch_id', filters.batch_id);
+      if (filters.from_date) params.set('from_date', filters.from_date);
+      if (filters.to_date) params.set('to_date', filters.to_date);
+      if (selectedCohort !== 'all') params.set('cohort', selectedCohort);
+      if (selectedBatch !== 'all') params.set('batch', selectedBatch);
+      if (selectedExamType !== 'all') params.set('exam_type', selectedExamType);
+      if (selectedIteration !== 'all') params.set('exam_count', selectedIteration);
+      if (selectedSubject !== 'all') params.set('subject', selectedSubject);
+      if (selectedTier !== 'all') params.set('tier', selectedTier);
+      if (searchTerm) params.set('search', searchTerm);
+      params.set('sort_by', sortBy);
+
+      const response = await fetch(`/api/academic/export?${params.toString()}`, {
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.detail || 'Export failed');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `academic_performance_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (setToast) setToast('All matching academic performance records exported to CSV');
+    } catch (err: any) {
+      if (setToast) setToast(err?.message || 'Failed to export CSV');
+    } finally {
+      setIsExporting(false);
     }
-    const headers = [
-      'Student Name',
-      'Email',
-      'Batch',
-      'Semester',
-      'Subject',
-      'Assessment Type',
-      'Assessment Count',
-      'Exam Date',
-      'Attendance',
-      'Marks Scored',
-      'Max Marks',
-      'Score %',
-      'Performance Tier',
-      'Feedback Summary',
-    ];
-
-    const rows = records.map((r) => [
-      `"${(r.student_name || '').replace(/"/g, '""')}"`,
-      `"${(r.email || '').replace(/"/g, '""')}"`,
-      `"${r.batch || ''}"`,
-      `"${r.semester || ''}"`,
-      `"${(r.subject_name || '').replace(/"/g, '""')}"`,
-      `"${r.exam_type || ''}"`,
-      `"${r.exam_count || ''}"`,
-      `"${r.exam_date || ''}"`,
-      `"${r.attendance === '1' ? 'Present' : r.attendance === '0' ? 'Absent' : 'Excused'}"`,
-      `"${r.marks_scored || ''}"`,
-      `"${r.maximum_marks || ''}"`,
-      `"${r.score_pct || 0}%"`,
-      `"${r.tier || ''}"`,
-      `"${(r.feedback_summary || '').replace(/"/g, '""').replace(/\n/g, ' ')}"`,
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `academic_performance_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    if (setToast) setToast('Academic performance data exported to CSV');
   };
 
   if (isLoading) {
@@ -358,8 +358,53 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
             >
               Beta
             </span>
+            {isSuperadmin && (
+              <>
+                <button
+                  onClick={() => setUploadModalOpen(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    background: 'var(--accent)',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '6px 12px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                  title="Upload student assessment marks (CSV)"
+                >
+                  <Upload size={14} />
+                  + Upload Marks
+                </button>
+                <button
+                  onClick={() => setManageBatchesOpen(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--line)',
+                    color: 'var(--ink)',
+                    borderRadius: '6px',
+                    padding: '6px 12px',
+                    fontSize: '12px',
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}
+                  title="Manage uploaded iterations and batches"
+                >
+                  <Layers size={14} />
+                  Manage Uploads
+                </button>
+              </>
+            )}
             <button
               onClick={handleExportCSV}
+              disabled={isExporting}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -371,12 +416,13 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
                 padding: '6px 12px',
                 fontSize: '12px',
                 fontWeight: 500,
-                cursor: 'pointer',
+                cursor: isExporting ? 'wait' : 'pointer',
+                opacity: isExporting ? 0.7 : 1,
               }}
               title="Download CSV"
             >
               <Download size={14} />
-              Export CSV
+              {isExporting ? 'Exporting…' : 'Export CSV'}
             </button>
           </div>
         }
@@ -926,6 +972,7 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
                             onClick={() => {
                               setSelectedSubject(card.subject_name);
                               setSelectedCohort(card.cohort && card.cohort !== 'General' ? card.cohort : 'all');
+                              setSelectedBatch('all');
                               setSelectedExamType('all');
                               setSelectedIteration('all');
                               setSelectedTier('all');
@@ -1140,6 +1187,7 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
                   setLocalTab(null);
                   setSelectedSubject('all');
                   setSelectedCohort('all');
+                  setSelectedBatch('all');
                   setSelectedIteration('all');
                   setPage(1);
                 }}
@@ -1178,7 +1226,7 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
               />
               <input
                 type="text"
-                placeholder="Search student, email, or subject…"
+                placeholder={selectedSubject !== 'all' ? 'Search student or email…' : 'Search student, email, or subject…'}
                 value={searchTerm}
                 onChange={(e) => {
                   setSearchTerm(e.target.value);
@@ -1221,38 +1269,66 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
               <option value="End-Sem">End-Sem</option>
             </select>
 
-            {/* Subject Filter */}
-            <select
-              value={selectedSubject}
-              onChange={(e) => {
-                setSelectedSubject(e.target.value);
-                setSelectedIteration('all');
-                setPage(1);
-              }}
-              style={{
-                padding: '7px 10px',
-                background: 'var(--surface)',
-                border: '1px solid var(--line)',
-                borderRadius: '6px',
-                fontSize: '12px',
-                color: 'var(--ink)',
-                maxWidth: '180px',
-              }}
-            >
-              <option value="all">All Subjects</option>
-              {(data?.filter_options?.subjects || []).map((s, idx) => (
-                <option key={idx} value={s}>
-                  {s.length > 28 ? `${s.slice(0, 26)}…` : s}
-                </option>
-              ))}
-            </select>
+            {/* Subject & Cohort Filters (hidden when viewing a specific subject directly) */}
+            {selectedSubject === 'all' && (
+              <>
+                <select
+                  value={selectedSubject}
+                  onChange={(e) => {
+                    setSelectedSubject(e.target.value);
+                    setSelectedIteration('all');
+                    setPage(1);
+                  }}
+                  style={{
+                    padding: '7px 10px',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--line)',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    color: 'var(--ink)',
+                    maxWidth: '180px',
+                  }}
+                >
+                  <option value="all">All Subjects</option>
+                  {(data?.filter_options?.subjects || []).map((s, idx) => (
+                    <option key={idx} value={s}>
+                      {s.length > 28 ? `${s.slice(0, 26)}…` : s}
+                    </option>
+                  ))}
+                </select>
 
-            {/* Cohort Filter */}
+                <select
+                  value={selectedCohort}
+                  onChange={(e) => {
+                    setSelectedCohort(e.target.value);
+                    setSelectedBatch('all');
+                    setSelectedIteration('all');
+                    setPage(1);
+                  }}
+                  style={{
+                    padding: '7px 10px',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--line)',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    color: 'var(--ink)',
+                  }}
+                >
+                  <option value="all">All Cohorts</option>
+                  {(data?.filter_options?.cohorts || (availableCohorts.length ? availableCohorts : ['2024', '2025', '2026'])).map((coh, idx) => (
+                    <option key={idx} value={coh}>
+                      Cohort {coh}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
+            {/* Batch Filter (always visible so users can separate students by batch) */}
             <select
-              value={selectedCohort}
+              value={selectedBatch}
               onChange={(e) => {
-                setSelectedCohort(e.target.value);
-                setSelectedIteration('all');
+                setSelectedBatch(e.target.value);
                 setPage(1);
               }}
               style={{
@@ -1264,10 +1340,10 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
                 color: 'var(--ink)',
               }}
             >
-              <option value="all">All Cohorts</option>
-              {(data?.filter_options?.cohorts || (availableCohorts.length ? availableCohorts : ['2024', '2025', '2026'])).map((coh, idx) => (
-                <option key={idx} value={coh}>
-                  Cohort {coh}
+              <option value="all">All Batches</option>
+              {(data?.filter_options?.batches || []).map((b, idx) => (
+                <option key={idx} value={b}>
+                  {b}
                 </option>
               ))}
             </select>
@@ -1318,13 +1394,14 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
               <option value="name_asc">Student Name (A-Z)</option>
             </select>
 
-            {(searchTerm || selectedExamType !== 'all' || selectedIteration !== 'all' || selectedTier !== 'all' || selectedCohort !== 'all' || selectedSubject !== 'all') && (
+            {(searchTerm || selectedExamType !== 'all' || selectedIteration !== 'all' || selectedTier !== 'all' || selectedCohort !== 'all' || selectedBatch !== 'all' || selectedSubject !== 'all') && (
               <button
                 onClick={() => {
                   setSearchTerm('');
                   setSelectedExamType('all');
                   setSelectedIteration('all');
                   setSelectedCohort('all');
+                  setSelectedBatch('all');
                   setSelectedSubject('all');
                   setSelectedTier('all');
                   setPage(1);
@@ -1663,6 +1740,26 @@ export function AcademicPerformanceView({ filters, activeTab = 'overview', setTo
             </div>
           </div>
         </div>
+      )}
+
+      {/* 8. Superadmin Upload Marks Modal */}
+      {isSuperadmin && (
+        <UploadMarksModal
+          isOpen={uploadModalOpen}
+          onClose={() => setUploadModalOpen(false)}
+          onSuccess={() => refetch()}
+          setToast={setToast}
+        />
+      )}
+
+      {/* 9. Superadmin Manage Uploaded Batches Modal */}
+      {isSuperadmin && (
+        <ManageBatchesModal
+          isOpen={manageBatchesOpen}
+          onClose={() => setManageBatchesOpen(false)}
+          onBatchDeleted={() => refetch()}
+          setToast={setToast}
+        />
       )}
     </div>
   );

@@ -53,7 +53,7 @@ if __name__ == "__main__":
     user = sub.add_parser("create-user")
     user.add_argument("username")
     user.add_argument("--name", required=True)
-    user.add_argument("--role", choices=["admin", "operator", "viewer"], default="viewer")
+    user.add_argument("--role", choices=["superadmin", "admin", "operator", "viewer"], default="viewer")
     args = parser.parse_args()
     if args.command == "migrate":
         migrate()

@@ -1,11 +1,84 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Save, X } from 'lucide-react';
+import { Download, ExternalLink, FileText, Save, X } from 'lucide-react';
 import { api, display, humanize, queryString } from './api';
 import type { Filters, MetricSettings, Option, Row, User } from './api';
 import { Badge, Empty, ErrorState, Loading } from './components';
 import { workSources } from './modules';
+
+export function formatAttachmentLabel(url: string, maxLength: number = 24): string {
+  if (!url) return '';
+  try {
+    const rawName = url.split('/').pop()?.split('?')[0] || 'attachment.pdf';
+    const decoded = decodeURIComponent(rawName).replace(/[_-]+/g, ' ').trim();
+    const parts = decoded.split('.');
+    const ext = parts.length > 1 ? parts.pop() : 'pdf';
+    const base = parts.join('.');
+    if (base.length > maxLength) {
+      return `${base.slice(0, maxLength).trim()}… .${ext}`;
+    }
+    return `${base}.${ext}`;
+  } catch {
+    return 'Document.pdf';
+  }
+}
+
+export function PdfPreviewModal({
+  url,
+  title,
+  filename,
+  onClose,
+}: {
+  url: string;
+  title?: string;
+  filename?: string;
+  onClose: () => void;
+}) {
+  const cleanFilename = filename || url.split('/').pop()?.split('?')[0] || 'document.pdf';
+  const decodedName = decodeURIComponent(cleanFilename).replace(/_/g, ' ');
+  return (
+    <Dialog title={title || 'Attachment Preview'} onClose={onClose} className="pdf-preview-modal">
+      <div className="pdf-preview-toolbar">
+        <div className="pdf-preview-filename" title={decodedName}>
+          <FileText size={16} />
+          <span>{decodedName}</span>
+        </div>
+        <div className="pdf-preview-actions">
+          <a
+            href={url}
+            download={decodedName}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="button small primary"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Download size={14} /> Download PDF
+          </a>
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="button small"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <ExternalLink size={14} /> Open in new tab
+          </a>
+        </div>
+      </div>
+      <div className="pdf-preview-frame-container">
+        <iframe
+          src={url}
+          title={title || decodedName}
+          className="pdf-preview-frame"
+        />
+      </div>
+      <div className="pdf-preview-footer">
+        Previewing document directly from secure storage. If the preview does not display, click &quot;Download PDF&quot; or &quot;Open in new tab&quot;.
+      </div>
+    </Dialog>
+  );
+}
 
 type Owner = { id:string; display_name:string; role:string };
 const statuses=['Open','In progress','Blocked','Done – awaiting verification','Verified & closed','Reopened'];
@@ -53,11 +126,12 @@ export function DetailDrawer({source,row,filters,user,onClose,onCreate,onSaved}:
   const history=useQuery({queryKey:['support-history',row.id],queryFn:()=>api<History>(`/support/${row.id}/history`),enabled:source==='support'});
   const mutation=useMutation({mutationFn:(body:object)=>api(isWork?`/work-items/${row.id}`:`/support/${row.id}`,{method:'PATCH',body:JSON.stringify(body)}),onSuccess:()=>{void client.invalidateQueries();onSaved();}});
   const record=detail.data?.record;const events=detail.data?.history||history.data;
+  const [pdfPreview,setPdfPreview]=useState<{url:string;title:string;filename:string}|null>(null);
   function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();mutation.mutate({...Object.fromEntries(new FormData(e.currentTarget)),version:Number(record?.version??0)});}
   return <Dialog title={String(record?.title||record?.student||record?.mentor||row.title||'Record detail')} drawer onClose={onClose}>
     {detail.isPending?<Loading/>:detail.error?<ErrorState error={detail.error} retry={()=>void detail.refetch()}/>:record&&<>
       <div className="detail-top"><span className="mono small-text">{record.id}</span>{record.status!=null&&<Badge value={record.status}/>}</div>
-      <dl className="detail-fields">{Object.entries(record).filter(([k])=>!['id','owner_id','version','student_id'].includes(k)).map(([k,v])=><div key={k}><dt>{humanize(k)}</dt><dd>{display(v)}</dd></div>)}</dl>
+      <dl className="detail-fields">{Object.entries(record).filter(([k])=>!['id','owner_id','version','student_id'].includes(k)).map(([k,v])=><div key={k}><dt>{k==='attachment_url'?'Attachment / PDF':humanize(k)}</dt><dd>{k==='attachment_url'?(v?<div style={{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}}><button type="button" className="attachment-pill-btn" onClick={()=>setPdfPreview({url:String(v),title:String(record.title||'Announcement Attachment'),filename:formatAttachmentLabel(String(v))})} title={String(v)}><FileText size={13}/><span>{formatAttachmentLabel(String(v))}</span></button><a href={String(v)} target="_blank" rel="noopener noreferrer" download className="button small" style={{display:'inline-flex',alignItems:'center',gap:'4px'}}><Download size={13}/> Download</a></div>:'—'):display(v)}</dd></div>)}</dl>
       {user.role!=='viewer'&&(isWork||source==='support')&&<form key={String(record.version)} className="form-grid edit-form" onSubmit={submit}>
         <h3 className="full">Update {isWork?'work item':'support report'}</h3>
         <label>Status<select name="status" defaultValue={String(record.status)}>{(isWork?statuses:['open','acknowledged','resolved']).map(s=><option key={s} disabled={s==='Verified & closed'&&user.role!=='admin'}>{s}</option>)}</select></label>
@@ -70,6 +144,7 @@ export function DetailDrawer({source,row,filters,user,onClose,onCreate,onSaved}:
       </form>}
       {user.role!=='viewer'&&!isWork&&<button className="button primary full-width" onClick={()=>onCreate(`Follow-up: ${String(record.title||record.student||record.mentor||source)}`,record.id)}><ExternalLink size={15}/> Create follow-up action</button>}
       {events&&<section className="audit"><h3>Audit history</h3>{events.length?events.map((e,i)=><div className="audit-event" key={`${e.created_at}-${i}`}><span className="audit-dot"/><div><strong>{e.actor}</strong> · {e.event}<p>{e.note||'Record change saved'}</p><small>{new Date(e.created_at).toLocaleString('en-IN')}</small></div></div>):<Empty title="No MIS changes yet" message="Future changes made here will appear in the audit history."/>}</section>}
+      {pdfPreview&&<PdfPreviewModal {...pdfPreview} onClose={()=>setPdfPreview(null)}/>}
     </>}
   </Dialog>;
 }
