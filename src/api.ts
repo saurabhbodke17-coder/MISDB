@@ -5,7 +5,7 @@ export type Option = { id: string; name: string; specialization_id?: string; gra
 export type MetricSettings = { attendance_target: number; delivery_target: number; completion_target: number; late_tolerance: number; risk_attendance: number; pass_mark: number; sla_target: number; task_target: number; late_counts_present: boolean };
 export type Options = { batches: Option[]; programs: Option[]; semesters: Option[]; years: Option[]; mentors: Option[]; subjects?: Option[]; settings: MetricSettings; data_range: { first_date: string; last_date: string } };
 export type Register = { title: string; columns: string[]; rows: Row[]; total: number; page: number; page_size: number; note: string; scope: string };
-export type Kpi = { key: string; label: string; value: number | null; unit: string; delta: number | null; target: number | null; definition: string; module: string; denominator?: number; evidence?: string; spark?: (number|null)[] };
+export type Kpi = { key: string; label: string; value: number | null; unit: string; delta: number | null; target: number | null; definition: string; module: string; tab?: string; lower_is_better?: boolean; denominator?: number; evidence?: string; spark?: (number|null)[] };
 
 export function abbreviateWords(value: unknown) {
   const text=String(value??'').trim();

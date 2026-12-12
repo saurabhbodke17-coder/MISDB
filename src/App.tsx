@@ -178,14 +178,14 @@ function Login({ onLogin }: { onLogin: () => void }) {
   </main>;
 }
 
-function DashboardView({ data, filters, onGo, onBatch: _onBatch, onDate }: { data: Dashboard; filters: Filters; onGo: (id: string) => void; onBatch: (id: string) => void; onDate: (date: string) => void }) {
+function DashboardView({ data, filters, onGo, onBatch: _onBatch, onDate }: { data: Dashboard; filters: Filters; onGo: (id: string, tabId?: string) => void; onBatch: (id: string) => void; onDate: (date: string) => void }) {
   const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<Row[]>('/notifications') });
   const isSingleDay = Boolean(filters.from_date && filters.to_date && filters.from_date === filters.to_date);
   const [userGranularity, setUserGranularity] = useState<string | null>(null);
   const granularity = userGranularity ?? (isSingleDay ? 'daily' : 'weekly');
   const [breakdown, setBreakdown] = useState('institution');
   return <>
-    <div className="kpi-grid">{data.kpis.map(k => <KpiCard key={k.key} kpi={k} onClick={() => onGo(k.module)} />)}</div>
+    <div className="kpi-grid">{data.kpis.map(k => <KpiCard key={k.key} kpi={k} onClick={() => onGo(k.module, k.tab)} />)}</div>
     <div className="chart-controls"><span>Attendance interval</span><select aria-label="Overview attendance interval" value={granularity} onChange={e => setUserGranularity(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option></select><select aria-label="Attendance series" value={breakdown} onChange={e => setBreakdown(e.target.value)}><option value="institution">Institution-wide</option><option value="batch">By batch</option></select></div>
     <ChartPanels view="command" tab="overview" filters={filters} granularity={granularity} breakdown={breakdown} onSelect={(chart, point) => { if (typeof point.name === 'string' && /^\d{4}-\d{2}-\d{2}/.test(point.name)) onDate(point.name.slice(0, 10)); else onGo(chart.source === 'support' ? 'experience' : 'trends'); }} />
     <Card title="Upcoming Operational Milestones · Next 7 Days" subtitle="Action items and deliverables due within seven days" action={<button className="icon-button" onClick={() => onGo('actions')} aria-label="Open action center"><ChevronDown size={16} /></button>}>
@@ -194,17 +194,23 @@ function DashboardView({ data, filters, onGo, onBatch: _onBatch, onDate }: { dat
   </>;
 }
 
+function parseHash(rawHash: string): { view: string; tab: number } {
+  const clean = rawHash.replace(/^#/, '');
+  if (clean === 'students-at-risk' || clean === 'risk') {
+    return { view: 'attendance', tab: 0 };
+  }
+  const [modId, tabKey] = clean.split('/');
+  const mod = modules.find(m => m.id === modId);
+  if (!mod) return { view: 'command', tab: 0 };
+  const idx = tabKey ? mod.tabs.findIndex(t => t.id === tabKey || t.source === tabKey) : 0;
+  return { view: mod.id, tab: idx >= 0 ? idx : 0 };
+}
+
 function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const client = useQueryClient();
   const isFetchingCount = useIsFetching();
-  const [view, setView] = useState(() => {
-    if (location.hash === '#students-at-risk' || location.hash === '#risk') return 'attendance';
-    return modules.some(m => m.id === location.hash.slice(1)) ? location.hash.slice(1) : 'command';
-  });
-  const [tab, setTab] = useState(() => {
-    if (location.hash === '#students-at-risk' || location.hash === '#risk') return 0;
-    return 0;
-  });
+  const [view, setView] = useState(() => parseHash(location.hash).view);
+  const [tab, setTab] = useState(() => parseHash(location.hash).tab);
 
   // Draft filters: what is currently chosen in the filter dropdowns/inputs
   const [draftFilters, setDraftFilters] = useState<Filters>(initialFilters);
@@ -230,7 +236,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [search, setSearch] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
 
-  const selected = modules.find(m => m.id === view)!;
+  const selected = modules.find(m => m.id === view) ?? modules[0];
   const selectedTab = selected.tabs[tab] || selected.tabs[0];
 
   const options = useQuery({ queryKey: ['options'], queryFn: () => api<Options>('/filters') });
@@ -253,16 +259,9 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   useEffect(() => {
     const handler = () => {
-      const next = location.hash.slice(1);
-      if (next === 'students-at-risk' || next === 'risk') {
-        setView('attendance');
-        setTab(0);
-        return;
-      }
-      if (modules.some(m => m.id === next)) {
-        setView(next);
-        setTab(0);
-      }
+      const parsed = parseHash(location.hash);
+      setView(parsed.view);
+      setTab(parsed.tab);
     };
     window.addEventListener('hashchange', handler);
     return () => window.removeEventListener('hashchange', handler);
@@ -316,7 +315,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     };
   }, [appliedRange, draftRange]);
 
-  function go(id: string) {
+  function go(id: string, tabId?: string) {
     if (id === 'students-at-risk' || id === 'risk') {
       setView('attendance');
       setTab(0);
@@ -324,6 +323,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       location.hash = 'students-at-risk';
       return;
     }
+    const targetModule = modules.find(m => m.id === id);
+    if (!targetModule) return;
     const next = presetDates(appliedRange);
     if (id === 'internship') {
       const resetInternship = {
@@ -339,10 +340,13 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     } else if (next) {
       syncPresetRange(appliedRange, 'both');
     }
+    const targetTabIndex = tabId
+      ? targetModule.tabs.findIndex(t => t.id === tabId || t.source === tabId)
+      : 0;
     setView(id);
-    setTab(0);
+    setTab(targetTabIndex >= 0 ? targetTabIndex : 0);
     setMobile(false);
-    location.hash = id;
+    location.hash = tabId && targetTabIndex >= 0 ? `${id}/${tabId}` : id;
   }
 
   function changeDraftFilter(key: keyof Filters, value: string) {
