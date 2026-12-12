@@ -691,12 +691,117 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
         else None
     )
 
+    has_scope = any((f.batch_id, f.specialization_id, f.semester_id, f.graduation_year_id))
+
+    def operational_kpis(param_map):
+        approvals = one(
+            f"""WITH scoped_batches AS ({BATCH_SCOPE})
+            SELECT
+              count(*) AS total_pending,
+              count(*) FILTER (WHERE a.due_at IS NOT NULL AND a.due_at < now()) AS overdue_pending
+            FROM assignments a
+            WHERE coalesce(a.approval_status, 'pending') = 'pending'
+              AND a.batch_id IN (SELECT id FROM scoped_batches)
+              AND coalesce(a.created_at, a.due_at)::date >= %(from_date)s::date
+              AND coalesce(a.created_at, a.due_at)::date < %(to_date)s::date + 1
+            """,
+            param_map,
+        )
+        def student_scope(col):
+            if not has_scope:
+                return "TRUE"
+            return f"EXISTS (SELECT 1 FROM student_batches sb WHERE sb.student_id = {col} AND sb.batch_id IN (SELECT id FROM scoped_batches))"
+
+        concerns_row = one(
+            f"""WITH scoped_batches AS ({BATCH_SCOPE})
+            SELECT
+              count(*) AS open_concerns,
+              count(*) FILTER (WHERE c.created_at < now() - interval '7 days') AS aging_concerns
+            FROM concerns c
+            WHERE lower(coalesce(c.status::text, 'submitted')) NOT IN ('resolved', 'closed')
+              AND c.created_at::date >= %(from_date)s::date
+              AND c.created_at::date < %(to_date)s::date + 1
+              AND {student_scope('c.student_id')}
+            """,
+            param_map,
+        )
+        callbacks_row = one(
+            f"""WITH scoped_batches AS ({BATCH_SCOPE})
+            SELECT
+              count(*) AS open_callbacks,
+              count(*) FILTER (WHERE cr.created_at < now() - interval '48 hours') AS aging_callbacks
+            FROM callback_requests cr
+            WHERE lower(coalesce(cr.status::text, 'pending')) NOT IN ('resolved', 'closed', 'completed')
+              AND cr.created_at::date >= %(from_date)s::date
+              AND cr.created_at::date < %(to_date)s::date + 1
+              AND {student_scope('cr.student_id')}
+            """,
+            param_map,
+        )
+        dq_row = one(
+            f"""WITH scoped_batches AS ({BATCH_SCOPE})
+            SELECT
+              (
+                SELECT count(*)
+                FROM class_sessions cs
+                JOIN batch_semesters bs ON bs.id = cs.batch_semester_id
+                JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
+                WHERE cs.status = 'completed'
+                  AND NOT EXISTS (SELECT 1 FROM live_sessions ls WHERE ls.class_session_id = cs.id AND ls.actual_start IS NOT NULL)
+                  AND bs.batch_id IN (SELECT id FROM scoped_batches)
+                  AND (%(semester_id)s::uuid IS NULL OR yss.semester_id = %(semester_id)s)
+                  AND (%(mentor_id)s::uuid IS NULL OR cs.faculty_id = %(mentor_id)s)
+                  AND cs.scheduled_start::date >= %(from_date)s::date
+                  AND cs.scheduled_start::date < %(to_date)s::date + 1
+              ) AS missing_start,
+              (
+                SELECT count(*)
+                FROM examination_results r
+                JOIN examinations e ON e.id = r.examination_id
+                JOIN batch_semesters bs ON bs.id = e.batch_semester_id
+                JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
+                WHERE (r.student_id IS NULL OR r.match_status <> 'matched')
+                  AND bs.batch_id IN (SELECT id FROM scoped_batches)
+                  AND (%(semester_id)s::uuid IS NULL OR yss.semester_id = %(semester_id)s)
+                  AND (%(mentor_id)s::uuid IS NULL OR e.faculty = %(mentor_id)s)
+                  AND e.date >= %(from_date)s::date
+                  AND e.date < %(to_date)s::date + 1
+              ) AS unmatched_results
+            """,
+            param_map,
+        )
+        pending_total = int(approvals["total_pending"])
+        pending_overdue = int(approvals["overdue_pending"])
+        open_concerns = int(concerns_row["open_concerns"])
+        aging_concerns = int(concerns_row["aging_concerns"])
+        open_callbacks = int(callbacks_row["open_callbacks"])
+        aging_callbacks = int(callbacks_row["aging_callbacks"])
+        missing_start = int(dq_row["missing_start"])
+        unmatched_results = int(dq_row["unmatched_results"])
+        return {
+            "tasks": pending_total,
+            "tasks_overdue": pending_overdue,
+            "issues": open_concerns + open_callbacks,
+            "open_concerns": open_concerns,
+            "open_callbacks": open_callbacks,
+            "breach": aging_callbacks + aging_concerns,
+            "aging_callbacks": aging_callbacks,
+            "aging_concerns": aging_concerns,
+            "comp": missing_start + unmatched_results,
+            "missing_start": missing_start,
+            "unmatched_results": unmatched_results,
+        }
+
+    ops_now = operational_kpis(p)
+    ops_prev = operational_kpis(p_prev)
+
     extras = [
         (
             "strength",
             "Total Enrolled Students",
             total_students_count,
             "attendance",
+            "matrix",
             "Total registered student strength in database across active, inactive, internship, dropped, and test records (777 students).",
         ),
         (
@@ -704,6 +809,7 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
             "Classes Missed or Cancelled",
             current["unresolved"],
             "sla",
+            "log",
             "Classes cancelled or missed out of total classes scheduled till now (including ongoing sessions). Elapsed sessions past 15 min grace without attendance records are marked missed.",
         ),
         (
@@ -711,6 +817,7 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
             "Students at Attendance Risk",
             risk_students_count,
             "attendance",
+            "risk",
             f"Distinct non-intern students with recorded attendance below {cfg['risk_attendance']:g}% in the selected period (active interns excluded; dropped students evaluated).",
         ),
         (
@@ -718,47 +825,68 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
             "Institute-Wide Mentor Feedback",
             feedback_avg,
             "mentors",
+            "feedback",
             "Mean of student-session average feedback ratings across all mentors and classes in the selected period. Counts total student session feedback submissions and distinct participating students.",
         ),
         (
             "tasks",
-            "Overdue Operational Tasks",
-            None,
-            "operations",
-            "Overdue entries in the new MIS task register; no historical process records were supplied.",
+            "Pending Assignment Approvals",
+            ops_now["tasks"],
+            "actions",
+            "approvals",
+            "Faculty-created assignments still awaiting academic approval (approval_status = 'pending') in the selected period and batch scope.",
         ),
         (
             "issues",
             "Open Student & Parent Issues",
-            None,
-            "tickets",
-            "Open support reports at period end based on recorded creation and current resolution timestamps. Student concerns remain a separate source.",
+            ops_now["issues"],
+            "experience",
+            "resolution",
+            "Combined unresolved student concerns (concerns) and pending parent callback inquiries (callback_requests) logged in the selected period.",
         ),
         (
             "breach",
             "Issues Breaching SLA",
-            None,
-            "tickets",
-            "Open reports with explicitly assigned SLA deadlines before period end. Untriaged reports are not assumed compliant.",
+            ops_now["breach"],
+            "experience",
+            "parent",
+            "Open parent callback requests pending for more than 48 hours plus student concerns unresolved for more than 7 days.",
         ),
         (
             "comp",
-            "Compliance Milestones at Risk",
-            None,
-            "compliance",
-            "University submission stage and acknowledgement history were not supplied. Generic compliance follow-up items do not establish submitted-versus-unsubmitted milestones.",
+            "Data & Audit Exceptions",
+            ops_now["comp"],
+            "dq",
+            "pareto",
+            "Completed classes missing live-session start telemetry plus unmatched examination results requiring audit reconciliation.",
         ),
     ]
-    for key, label, value, view, definition in extras:
+    tab_defaults = {
+        "attendance": "overall",
+        "delivery": "daily",
+        "completion": "lifecycle",
+        "score": "lifecycle",
+    }
+    for c in result:
+        c["tab"] = tab_defaults.get(c["key"])
+    lower_better_keys = {"missed", "risk", "tasks", "issues", "breach", "comp"}
+    for key, label, value, view, tab_id, definition in extras:
+        delta = None
+        if key == "mentor_feedback":
+            delta = feedback_delta
+        elif key in ops_now:
+            delta = (ops_now[key] - ops_prev[key]) if ops_prev[key] > 0 else None
         extra_kpi = {
             "key": key,
             "label": label,
             "value": value,
             "unit": "/ 5" if key == "mentor_feedback" else "",
             "target": 4.0 if key == "mentor_feedback" else None,
-            "delta": feedback_delta if key == "mentor_feedback" else None,
+            "delta": delta,
             "definition": definition,
             "module": view,
+            "tab": tab_id,
+            "lower_is_better": key in lower_better_keys,
         }
         if key == "missed":
             extra_kpi["numerator"] = value
@@ -770,6 +898,30 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
             total_subs = feedback_stats["total_submissions"] if feedback_stats else 0
             stu_count = feedback_stats["student_count"] if feedback_stats else 0
             extra_kpi["evidence"] = f"{total_subs:,} ratings · {stu_count:,} students" if total_subs > 0 else "No ratings in selected period"
+        elif key == "tasks":
+            extra_kpi["evidence"] = (
+                f"{ops_now['tasks_overdue']:,} past due date · {ops_now['tasks']:,} awaiting approval"
+                if ops_now["tasks"] > 0
+                else "No pending assignment approvals"
+            )
+        elif key == "issues":
+            extra_kpi["evidence"] = (
+                f"{ops_now['open_concerns']:,} student concerns · {ops_now['open_callbacks']:,} parent inquiries"
+                if ops_now["issues"] > 0
+                else "No open student or parent issues"
+            )
+        elif key == "breach":
+            extra_kpi["evidence"] = (
+                f"{ops_now['aging_callbacks']:,} parent >48h · {ops_now['aging_concerns']:,} concerns >7d"
+                if ops_now["breach"] > 0
+                else "No issues breaching SLA thresholds"
+            )
+        elif key == "comp":
+            extra_kpi["evidence"] = (
+                f"{ops_now['missing_start']:,} missing start telemetry · {ops_now['unmatched_results']:,} unmatched results"
+                if ops_now["comp"] > 0
+                else "No data or audit exceptions"
+            )
         result.append(extra_kpi)
     from .chart_data import ChartContext
 
