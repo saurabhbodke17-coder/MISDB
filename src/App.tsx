@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, ChevronDown, ChevronLeft, CircleHelp, Database, Filter, FilterX, LoaderCircle, LogOut, Menu, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Bell, Check, ChevronLeft, CircleHelp, Database, Filter, FilterX, LoaderCircle, LogOut, Menu, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { api, display, initialFilters, istRange, queryString } from './api';
 import type { Dashboard, Filters, Options, Row, User } from './api';
 import { Badge, Card, Empty, ErrorState, KpiCard, Loading } from './components';
@@ -180,7 +180,6 @@ function Login({ onLogin }: { onLogin: () => void }) {
 }
 
 function DashboardView({ data, isPending, error, onRetry, filters, queryFilters, onGo, onBatch: _onBatch, onDate }: { data?: Dashboard; isPending: boolean; error: Error | null; onRetry: () => void; filters: Filters; queryFilters: Filters & { source_range?: string }; onGo: (id: string, tabId?: string) => void; onBatch: (id: string) => void; onDate: (date: string) => void }) {
-  const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<Row[]>('/notifications') });
   const isSingleDay = Boolean(filters.from_date && filters.to_date && filters.from_date === filters.to_date);
   const [userGranularity, setUserGranularity] = useState<string | null>(null);
   const granularity = userGranularity ?? (isSingleDay ? 'daily' : 'weekly');
@@ -188,10 +187,7 @@ function DashboardView({ data, isPending, error, onRetry, filters, queryFilters,
   return <>
     {isPending ? <Loading /> : error ? <ErrorState error={error} retry={onRetry} /> : data && <div className="kpi-grid">{data.kpis.map(k => <KpiCard key={k.key} kpi={k} onClick={() => onGo(k.module, k.tab)} />)}</div>}
     <div className="chart-controls"><span>Attendance interval</span><select aria-label="Overview attendance interval" value={granularity} onChange={e => setUserGranularity(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option></select><select aria-label="Attendance series" value={breakdown} onChange={e => setBreakdown(e.target.value)}><option value="institution">Institution-wide</option><option value="batch">By batch</option></select></div>
-    <ChartPanels view="command" tab="overview" filters={queryFilters} granularity={granularity} breakdown={breakdown} onSelect={(chart, point) => { if (typeof point.name === 'string' && /^\d{4}-\d{2}-\d{2}/.test(point.name)) onDate(point.name.slice(0, 10)); else onGo(chart.source === 'support' ? 'experience' : 'trends'); }} />
-    <Card title="Upcoming Operational Milestones · Next 7 Days" subtitle="Action items and deliverables due within seven days" action={<button className="icon-button" onClick={() => onGo('actions')} aria-label="Open action center"><ChevronDown size={16} /></button>}>
-      {notifications.data?.length ? <div className="priority-list">{notifications.data.slice(0, 5).map(n => <button key={n.id} onClick={() => onGo('actions')}><span className="priority-date">{display(n.due_date)}</span><strong>{String(n.title)}</strong><Badge value={n.severity} /></button>)}</div> : <Empty title="Upcoming action data unavailable" message="Production has no mapped institutional action register with owners and deadlines." />}
-    </Card>
+    <ChartPanels view="command" tab="overview" filters={queryFilters} granularity={granularity} breakdown={breakdown} onSelect={(chart, point) => { if (typeof point.name === 'string' && /^\d{4}-\d{2}-\d{2}/.test(point.name)) onDate(point.name.slice(0, 10)); else onGo(chart.source === 'assignments' ? 'assess' : chart.source === 'mentor_feedback' ? 'mentors' : chart.source === 'support' ? 'experience' : 'trends', chart.source === 'mentor_feedback' ? 'feedback' : undefined); }} />
   </>;
 }
 

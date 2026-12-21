@@ -1404,29 +1404,29 @@
         {
           "id": "command-5",
           "tab": "overview",
-          "title": "Support Tickets Resolved Within Target Time (%)",
-          "type": "line",
-          "provider": "support.sla",
+          "title": "Assignment Submission Breakdown",
+          "type": "pie",
+          "provider": "assessment.submission_status",
           "reason": null,
-          "source": null
+          "source": "assignments"
         },
         {
           "id": "command-6",
           "tab": "overview",
-          "title": "Student Support Issues: Newly Reported vs Resolved",
+          "title": "Weekly Student Session Satisfaction (Out of 5)",
           "type": "line",
-          "provider": "support.open_resolved",
+          "provider": "feedback.trend",
           "reason": null,
-          "source": null
+          "source": "mentor_feedback"
         },
         {
           "id": "command-7",
           "tab": "overview",
-          "title": "Overdue Operational Tasks Over Time",
-          "type": "line",
-          "provider": "tasks.overdue_trend",
+          "title": "Weekly Classes: Completed vs Late Starts",
+          "type": "bar",
+          "provider": "delivery.weekly_outcomes",
           "reason": null,
-          "source": null
+          "source": "sessions"
         }
       ]
     },
