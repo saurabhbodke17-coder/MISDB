@@ -31,6 +31,7 @@ class Settings(BaseSettings):
         "s.avinash@polariscampus.com",
         "saurabh.bodke@polariscampus.com",
         "gurudev.singla@polariscampus.com",
+        "ananthram.sridharan@polariscampus.com",
     ]
     google_default_role: str = "admin"
 
