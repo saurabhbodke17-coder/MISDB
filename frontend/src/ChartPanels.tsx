@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, CartesianGrid, Cell, ComposedChart, Line, Pie, PieChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChevronLeft, ChevronRight, Database, Download, Info } from 'lucide-react';
 import { abbreviateWords, api, display, humanize, queryString } from './api';
 import type { Filters, Options } from './api';
@@ -414,6 +414,47 @@ function Plot({chart,onSelect,filters}:{chart:Chart;onSelect:(row:Point)=>void;f
   if(type==='funnel'){
     const max=Math.max(1,...chart.rows.map(r=>number(r.value)??0));return <div className="funnel">{chart.rows.map((r,i)=><button key={i} onClick={()=>onSelect(r)}><span>{String(r.name)}</span><i style={{width:`${Math.max(4,(number(r.value)??0)/max*100)}%`,background:palette[i%palette.length]}}>{String(r.value)}</i></button>)}</div>;
   }
+  if(type==='pie'){
+    const total=chart.rows.reduce((sum,r)=>sum+(number(r.value)??0),0);
+    const sliceColor=(name:string,idx:number)=>{
+      const lower=name.toLowerCase();
+      if(lower.includes('on-time')||lower.includes('present')||lower.includes('completed'))return '#16a34a';
+      if(lower.includes('late')||lower.includes('delay')||lower.includes('pending'))return '#f59e0b';
+      if(lower.includes('unsubmitted')||lower.includes('absent')||lower.includes('missed'))return '#e0564c';
+      return palette[idx%palette.length];
+    };
+    const pieData=chart.rows.map((r,i)=>({
+      ...r,
+      name:String(r.name??''),
+      value:number(r.value)??0,
+      fill:sliceColor(String(r.name??''),i)
+    }));
+    return <div style={{display:'flex',flexDirection:'column',gap:12}}>
+      <div className="chart" style={{height:220}}>
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius="50%" outerRadius="82%" paddingAngle={2} stroke="var(--surface)" strokeWidth={2} onClick={(_,idx)=>{if(pieData[idx])onSelect(pieData[idx]);}} style={{cursor:'pointer'}}>
+              {pieData.map((entry,i)=><Cell key={i} fill={entry.fill}/>)}
+            </Pie>
+            <Tooltip
+              contentStyle={{background:'var(--surface)',border:'1px solid var(--line)',borderRadius:7,color:'var(--ink)'}}
+              formatter={(val: unknown, name: unknown) => {
+                const n = Number(val ?? 0);
+                const pct = total ? ((n / total) * 100).toFixed(1) : '0.0';
+                return [`${n.toLocaleString('en-IN')} (${pct}%)`, String(name)];
+              }}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="chart-legend" style={{justifyContent:'center'}}>
+        {pieData.map((r,i)=>{
+          const pct=total?((r.value/total)*100).toFixed(1):'0.0';
+          return <button key={i} type="button" onClick={()=>onSelect(r)}><i style={{background:r.fill}}/>{r.name} <b>{r.value.toLocaleString('en-IN')} ({pct}%)</b></button>;
+        })}
+      </div>
+    </div>;
+  }
   if(type==='stacked'){
     const total=chart.rows.reduce((sum,r)=>sum+(number(r.value)??0),0);return <div className="stacked-chart"><div className="stacked-track">{chart.rows.map((r,i)=><button key={i} title={`${r.name}: ${r.value}`} style={{width:`${total?(number(r.value)??0)/total*100:0}%`,background:palette[i%palette.length]}} onClick={()=>onSelect(r)}>{String(r.value)}</button>)}</div><div className="chart-legend">{chart.rows.map((r,i)=><button key={i} onClick={()=>onSelect(r)}><i style={{background:palette[i%palette.length]}}/>{String(r.name)} <b>{String(r.value)}</b></button>)}</div></div>;
   }
@@ -454,14 +495,14 @@ function dynamicTitle(chart: Chart, view?: string, granularity?: string, breakdo
     if (chart.id === 'command-3' || chart.provider === 'assessment.completion') {
       return 'Student Assignment Completion Rate';
     }
-    if (chart.id === 'command-5' || chart.provider === 'support.sla') {
-      return 'Support Tickets Resolved Within Target Time (%)';
+    if (chart.id === 'command-5' || chart.provider === 'assessment.submission_status') {
+      return 'Assignment Submission Breakdown';
     }
-    if (chart.id === 'command-6' || chart.provider === 'support.open_resolved') {
-      return 'Student Support Issues: Newly Reported vs Resolved';
+    if (chart.id === 'command-6' || chart.provider === 'feedback.trend') {
+      return 'Weekly Student Session Satisfaction (Out of 5)';
     }
-    if (chart.id === 'command-7' || chart.provider === 'tasks.overdue_trend') {
-      return 'Overdue Operational Tasks Over Time';
+    if (chart.id === 'command-7' || chart.provider === 'delivery.weekly_outcomes') {
+      return 'Weekly Classes: Completed vs Late Starts';
     }
   }
   if (view === 'internship') {
