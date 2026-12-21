@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .analytics import BATCH_SCOPE, Filters, filters, metric_settings, params
 from .auth import current_user
-from .db import one, query, read_connection
+from .db import one, query, read_connection, run_parallel
 from .plots import attendance_heatmap, student_scatter, task_timeline
 from .records import source_query
 
@@ -1615,10 +1615,10 @@ def charts(
         student_status,
         attendance_heatmap_mode,
     )
-    result = []
-    for spec in section["charts"]:
-        if spec["tab"] != tab:
-            continue
+    cfg = metric_settings()
+    specs = [spec for spec in section["charts"] if spec["tab"] == tab]
+
+    def build_chart(spec):
         provider = spec["provider"]
         if view == "command" and spec["title"] == "Attendance":
             provider = "attendance." + ("daily" if granularity == "daily" else "weekly")
@@ -1628,7 +1628,6 @@ def charts(
             if exc.status_code != 409:
                 raise
             data = unavailable(str(exc.detail))
-        cfg = metric_settings()
         if data.get("unit") == "%":
             target_key = (
                 "attendance_target"
@@ -1716,5 +1715,8 @@ def charts(
                     "taskOn": "Tasks Completed On Time by Batch Over Time",
                 }
                 chart_item["title"] = metric_heatmap_titles.get(m, "Batch Performance Over Time")
-        result.append(chart_item)
+        return chart_item
+
+    ordered = run_parallel({str(i): (lambda s=spec: build_chart(s)) for i, spec in enumerate(specs)}, max_workers=4)
+    result = [ordered[str(i)] for i in range(len(specs))]
     return {"charts": result, "metric": metric, "granularity": granularity}
