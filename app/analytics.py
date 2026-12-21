@@ -7,7 +7,7 @@ from pydantic import BaseModel, model_validator
 
 from .auth import current_user
 from .config import settings
-from .db import one, query
+from .db import one, query, run_parallel
 
 router = APIRouter(tags=["Analytics"])
 IST = ZoneInfo("Asia/Kolkata")
@@ -34,6 +34,27 @@ class Filters(BaseModel):
         return self
 
 
+DATA_RANGE_SQL = """
+SELECT
+  least(
+    (SELECT min(scheduled_start::date) FROM class_sessions),
+    (SELECT min(due_at::date) FROM assignments),
+    (SELECT min(date) FROM examinations),
+    (SELECT min(start_date) FROM academic_calendar),
+    (SELECT min(start_date) FROM holidays),
+    (SELECT min(publish_at::date) FROM announcements)
+  ) AS first_date,
+  greatest(
+    (SELECT max(scheduled_start::date) FROM class_sessions),
+    (SELECT max(due_at::date) FROM assignments),
+    (SELECT max(date) FROM examinations),
+    (SELECT max(start_date) FROM academic_calendar),
+    (SELECT max(start_date) FROM holidays),
+    (SELECT max(publish_at::date) FROM announcements)
+  ) AS last_date
+"""
+
+
 def filters(
     from_date: date | None = None,
     to_date: date | None = None,
@@ -42,11 +63,18 @@ def filters(
     semester_id: UUID | None = None,
     graduation_year_id: UUID | None = None,
     mentor_id: UUID | None = None,
+    source_range: bool = False,
 ):
-    end = to_date or today_ist()
+    start = from_date
+    end = to_date
+    if source_range and (start is None or end is None):
+        dr = one(DATA_RANGE_SQL) or {}
+        start = start or dr.get("first_date")
+        end = end or dr.get("last_date")
+    end = end or today_ist()
     try:
         return Filters(
-            from_date=from_date or end - timedelta(days=27),
+            from_date=start or end - timedelta(days=27),
             to_date=end,
             batch_id=batch_id,
             specialization_id=specialization_id,
@@ -114,56 +142,60 @@ def optional_source_count(source, f, condition="true"):
 
 @router.get("/filters")
 def options(user=Depends(current_user)):
-    return {
-        "batches": query(
-            """SELECT b.id,
-              CASE
-                WHEN bt.name='internship' THEN concat(
-                  b.name,' · ',gy.start_year,'–',gy.end_year,' · Sem ',
-                  max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active)
-                )
-                WHEN b.name ~* '^Section[[:space:]]+' THEN concat(
-                  'Sem ',
-                  max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active),
-                  regexp_replace(b.name, '^Section[[:space:]]+', '', 'i')
-                )
-                ELSE concat(
-                  'Sem ',
-                  max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active),
-                  ' ', b.name
-                )
-              END AS name,
-              ys.specialization_id,ys.graduation_year_id,
-              coalesce(array_agg(DISTINCT yss.semester_id) FILTER (
-                WHERE yss.semester_id IS NOT NULL AND bs.status='active' AND yss.is_active
-              ),'{}') AS semester_ids
-            FROM batches b
-            JOIN year_specializations ys ON ys.id=b.year_specialization_id
-            JOIN graduation_years gy ON gy.id=ys.graduation_year_id
-            JOIN batch_types bt ON bt.id=b.batch_type_id
-            LEFT JOIN batch_semesters bs ON bs.batch_id=b.id
-            LEFT JOIN year_specialization_semesters yss ON yss.id=bs.year_specialization_semester_id
-            LEFT JOIN semesters s ON s.id=yss.semester_id
-            WHERE b.status='active'
-            GROUP BY b.id,b.name,bt.name,gy.start_year,gy.end_year,ys.specialization_id,ys.graduation_year_id
-            HAVING count(*) FILTER (WHERE bs.status='active' AND yss.is_active)>0
-            ORDER BY max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active),b.name"""
-        ),
-        "programs": query("SELECT id,name FROM specializations ORDER BY name"),
-        "semesters": query("SELECT id,name FROM semesters ORDER BY number"),
-        "years": query(
-            "SELECT id,start_year::text || '–' || end_year::text AS name FROM graduation_years ORDER BY start_year DESC"
-        ),
-        "mentors": query(
-            "SELECT DISTINCT u.id,u.name FROM users u JOIN class_sessions cs ON cs.faculty_id=u.id ORDER BY u.name"
-        ),
-        "subjects": query(
-            "SELECT DISTINCT su.id, su.name FROM subjects su JOIN class_sessions cs ON cs.subject_id=su.id WHERE su.name !~* 'eval' ORDER BY su.name"
-        ),
-        "data_range": one(
-            "SELECT min(d) AS first_date,max(d) AS last_date FROM (SELECT scheduled_start::date d FROM class_sessions UNION ALL SELECT due_at::date FROM assignments UNION ALL SELECT date FROM examinations UNION ALL SELECT start_date FROM academic_calendar UNION ALL SELECT start_date FROM holidays UNION ALL SELECT publish_at::date FROM announcements) dates"
-        ),
-        "settings": metric_settings(),
+    return run_parallel(
+        {
+            "batches": lambda: query(
+                """SELECT b.id,
+                  CASE
+                    WHEN bt.name='internship' THEN concat(
+                      b.name,' · ',gy.start_year,'–',gy.end_year,' · Sem ',
+                      max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active)
+                    )
+                    WHEN b.name ~* '^Section[[:space:]]+' THEN concat(
+                      'Sem ',
+                      max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active),
+                      regexp_replace(b.name, '^Section[[:space:]]+', '', 'i')
+                    )
+                    ELSE concat(
+                      'Sem ',
+                      max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active),
+                      ' ', b.name
+                    )
+                  END AS name,
+                  ys.specialization_id,ys.graduation_year_id,
+                  coalesce(array_agg(DISTINCT yss.semester_id) FILTER (
+                    WHERE yss.semester_id IS NOT NULL AND bs.status='active' AND yss.is_active
+                  ),'{}') AS semester_ids
+                FROM batches b
+                JOIN year_specializations ys ON ys.id=b.year_specialization_id
+                JOIN graduation_years gy ON gy.id=ys.graduation_year_id
+                JOIN batch_types bt ON bt.id=b.batch_type_id
+                LEFT JOIN batch_semesters bs ON bs.batch_id=b.id
+                LEFT JOIN year_specialization_semesters yss ON yss.id=bs.year_specialization_semester_id
+                LEFT JOIN semesters s ON s.id=yss.semester_id
+                WHERE b.status='active'
+                GROUP BY b.id,b.name,bt.name,gy.start_year,gy.end_year,ys.specialization_id,ys.graduation_year_id
+                HAVING count(*) FILTER (WHERE bs.status='active' AND yss.is_active)>0
+                ORDER BY max(s.number) FILTER (WHERE bs.status='active' AND yss.is_active),b.name"""
+            ),
+            "programs": lambda: query("SELECT id,name FROM specializations ORDER BY name"),
+            "semesters": lambda: query("SELECT id,name FROM semesters ORDER BY number"),
+            "years": lambda: query(
+                "SELECT id,start_year::text || '–' || end_year::text AS name FROM graduation_years ORDER BY start_year DESC"
+            ),
+            "mentors": lambda: query(
+                "SELECT DISTINCT u.id,u.name FROM users u JOIN class_sessions cs ON cs.faculty_id=u.id ORDER BY u.name"
+            ),
+            "subjects": lambda: query(
+                "SELECT DISTINCT su.id, su.name FROM subjects su JOIN class_sessions cs ON cs.subject_id=su.id WHERE su.name !~* 'eval' ORDER BY su.name"
+            ),
+            "data_range": lambda: one(DATA_RANGE_SQL),
+            "settings": metric_settings,
+        },
+        max_workers=4,
+    ) | {
+        "source": settings().source_dump,
+        "snapshot": settings().source_snapshot,
     }
 
 
@@ -390,8 +422,8 @@ def attendance_risk_students(
     }
 
 
-def aggregates(f):
-    p = params(f) | metric_settings()
+def aggregates(f, cfg=None):
+    p = params(f) | (cfg if cfg is not None else metric_settings())
     return one(
         f"""WITH scoped_batches AS ({BATCH_SCOPE}), scoped_sessions AS ({SESSION_SCOPE}),
     attendance_records_scoped AS (
@@ -464,18 +496,22 @@ def rate(n, d):
 
 @router.get("/dashboard")
 def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
-    p = params(f) | metric_settings()
-    current = aggregates(f)
-    length = (f.to_date - f.from_date).days + 1
-    previous = aggregates(
-        f.model_copy(
-            update={
-                "from_date": f.from_date - timedelta(days=length),
-                "to_date": f.from_date - timedelta(days=1),
-            }
-        )
-    )
     cfg = metric_settings()
+    p = params(f) | cfg
+    length = (f.to_date - f.from_date).days + 1
+    prev_f = f.model_copy(
+        update={
+            "from_date": f.from_date - timedelta(days=length),
+            "to_date": f.from_date - timedelta(days=1),
+        }
+    )
+    p_prev = params(prev_f) | cfg
+
+    def get_current():
+        return aggregates(f, cfg)
+
+    def get_previous():
+        return aggregates(prev_f, cfg)
 
     def cards(r):
         return [
@@ -532,12 +568,8 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
             },
         ]
 
-    result = cards(current)
-    old = {c["key"]: c for c in cards(previous)}
-    for c in result:
-        prior = old[c["key"]]["value"]
-        c["delta"] = round(c["value"] - prior, 1) if c["value"] is not None and prior is not None else None
-    trends = query(
+    def get_trends():
+        return query(
         f"""WITH scoped_batches AS ({BATCH_SCOPE}), scoped_sessions AS ({SESSION_SCOPE})
         SELECT s.scheduled_start::date AS date,
           round(100.0*count(*) FILTER (WHERE ar.status='present' OR (%(late_counts_present)s AND ar.status='late'))/
@@ -550,7 +582,9 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
         GROUP BY 1 ORDER BY 1""",
         p,
     )
-    health = query(
+
+    def get_health():
+        return query(
         f"""WITH scoped_batches AS ({BATCH_SCOPE}), scoped_sessions AS ({SESSION_SCOPE})
         SELECT b.id,b.name,count(DISTINCT s.id) AS sessions,
           count(DISTINCT ar.student_id) AS students,
@@ -561,7 +595,9 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
         WHERE b.id IN (SELECT id FROM scoped_batches) GROUP BY b.id,b.name ORDER BY b.name""",
         p,
     )
-    scores = query(
+
+    def get_scores():
+        return query(
         f"""WITH scoped_batches AS ({BATCH_SCOPE})
         SELECT CASE WHEN r.percentage<40 THEN 'Below 40' WHEN r.percentage<60 THEN '40–59'
           WHEN r.percentage<80 THEN '60–79' ELSE '80–100' END AS name,count(*) AS value
@@ -573,7 +609,9 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
         GROUP BY 1 ORDER BY 1""",
         p,
     )
-    total_students_count = one(
+
+    def get_total_students():
+        return one(
         """SELECT count(DISTINCT u.id) as total
         FROM users u
         JOIN roles r ON r.id = u.role_id AND r.name = 'student'
@@ -590,7 +628,8 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
         p,
     )["total"]
 
-    risk_students_count = one(
+    def get_risk_students():
+        return one(
         """
         WITH non_intern_students AS (
             SELECT u.id AS student_id
@@ -663,17 +702,144 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
             count(DISTINCT student_id) AS student_count
         FROM student_session_feedback
     """
-    feedback_stats = one(feedback_sql, p)
+    has_scope = any((f.batch_id, f.specialization_id, f.semester_id, f.graduation_year_id))
 
-    p_prev = params(
-        f.model_copy(
-            update={
-                "from_date": f.from_date - timedelta(days=length),
-                "to_date": f.from_date - timedelta(days=1),
-            }
+    def student_scope(col):
+        if not has_scope:
+            return "TRUE"
+        return f"EXISTS (SELECT 1 FROM student_batches sb WHERE sb.student_id = {col} AND sb.batch_id IN (SELECT id FROM scoped_batches))"
+
+    def operational_kpis(param_map):
+        row = one(
+            f"""WITH scoped_batches AS ({BATCH_SCOPE})
+            SELECT
+              (SELECT count(*) FROM assignments a
+               WHERE coalesce(a.approval_status, 'pending') = 'pending'
+                 AND a.batch_id IN (SELECT id FROM scoped_batches)
+                 AND coalesce(a.created_at, a.due_at)::date >= %(from_date)s::date
+                 AND coalesce(a.created_at, a.due_at)::date < %(to_date)s::date + 1) AS total_pending,
+              (SELECT count(*) FROM assignments a
+               WHERE coalesce(a.approval_status, 'pending') = 'pending'
+                 AND a.due_at IS NOT NULL AND a.due_at < now()
+                 AND a.batch_id IN (SELECT id FROM scoped_batches)
+                 AND coalesce(a.created_at, a.due_at)::date >= %(from_date)s::date
+                 AND coalesce(a.created_at, a.due_at)::date < %(to_date)s::date + 1) AS overdue_pending,
+              (SELECT count(*) FROM concerns c
+               WHERE lower(coalesce(c.status::text, 'submitted')) NOT IN ('resolved', 'closed')
+                 AND c.created_at::date >= %(from_date)s::date
+                 AND c.created_at::date < %(to_date)s::date + 1
+                 AND {student_scope('c.student_id')}) AS open_concerns,
+              (SELECT count(*) FROM concerns c
+               WHERE lower(coalesce(c.status::text, 'submitted')) NOT IN ('resolved', 'closed')
+                 AND c.created_at < now() - interval '7 days'
+                 AND c.created_at::date >= %(from_date)s::date
+                 AND c.created_at::date < %(to_date)s::date + 1
+                 AND {student_scope('c.student_id')}) AS aging_concerns,
+              (SELECT count(*) FROM callback_requests cr
+               WHERE lower(coalesce(cr.status::text, 'pending')) NOT IN ('resolved', 'closed', 'completed')
+                 AND cr.created_at::date >= %(from_date)s::date
+                 AND cr.created_at::date < %(to_date)s::date + 1
+                 AND {student_scope('cr.student_id')}) AS open_callbacks,
+              (SELECT count(*) FROM callback_requests cr
+               WHERE lower(coalesce(cr.status::text, 'pending')) NOT IN ('resolved', 'closed', 'completed')
+                 AND cr.created_at < now() - interval '48 hours'
+                 AND cr.created_at::date >= %(from_date)s::date
+                 AND cr.created_at::date < %(to_date)s::date + 1
+                 AND {student_scope('cr.student_id')}) AS aging_callbacks,
+              (SELECT count(*)
+               FROM class_sessions cs
+               JOIN batch_semesters bs ON bs.id = cs.batch_semester_id
+               JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
+               WHERE cs.status = 'completed'
+                 AND NOT EXISTS (SELECT 1 FROM live_sessions ls WHERE ls.class_session_id = cs.id AND ls.actual_start IS NOT NULL)
+                 AND bs.batch_id IN (SELECT id FROM scoped_batches)
+                 AND (%(semester_id)s::uuid IS NULL OR yss.semester_id = %(semester_id)s)
+                 AND (%(mentor_id)s::uuid IS NULL OR cs.faculty_id = %(mentor_id)s)
+                 AND cs.scheduled_start::date >= %(from_date)s::date
+                 AND cs.scheduled_start::date < %(to_date)s::date + 1) AS missing_start,
+              (SELECT count(*)
+               FROM examination_results r
+               JOIN examinations e ON e.id = r.examination_id
+               JOIN batch_semesters bs ON bs.id = e.batch_semester_id
+               JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
+               WHERE (r.student_id IS NULL OR r.match_status <> 'matched')
+                 AND bs.batch_id IN (SELECT id FROM scoped_batches)
+                 AND (%(semester_id)s::uuid IS NULL OR yss.semester_id = %(semester_id)s)
+                 AND (%(mentor_id)s::uuid IS NULL OR e.faculty = %(mentor_id)s)
+                 AND e.date >= %(from_date)s::date
+                 AND e.date < %(to_date)s::date + 1) AS unmatched_results
+            """,
+            param_map,
         )
-    ) | metric_settings()
-    prior_feedback = one(feedback_sql, p_prev)
+        pending_total = int(row["total_pending"])
+        pending_overdue = int(row["overdue_pending"])
+        open_concerns = int(row["open_concerns"])
+        aging_concerns = int(row["aging_concerns"])
+        open_callbacks = int(row["open_callbacks"])
+        aging_callbacks = int(row["aging_callbacks"])
+        missing_start = int(row["missing_start"])
+        unmatched_results = int(row["unmatched_results"])
+        return {
+            "tasks": pending_total,
+            "tasks_overdue": pending_overdue,
+            "issues": open_concerns + open_callbacks,
+            "open_concerns": open_concerns,
+            "open_callbacks": open_callbacks,
+            "breach": aging_callbacks + aging_concerns,
+            "aging_callbacks": aging_callbacks,
+            "aging_concerns": aging_concerns,
+            "comp": missing_start + unmatched_results,
+            "missing_start": missing_start,
+            "unmatched_results": unmatched_results,
+        }
+
+    from .chart_data import ChartContext
+
+    chart_context = ChartContext(f, user)
+    done = run_parallel(
+        {
+            "current": get_current,
+            "previous": get_previous,
+            "trends": get_trends,
+            "health": get_health,
+            "scores": get_scores,
+            "total_students_count": get_total_students,
+            "risk_students_count": get_risk_students,
+            "feedback_stats": lambda: one(feedback_sql, p),
+            "prior_feedback": lambda: one(feedback_sql, p_prev),
+            "ops_now": lambda: operational_kpis(p),
+            "ops_prev": lambda: operational_kpis(p_prev),
+            "spark_att": lambda: [r["value"] for r in chart_context.metric_data("att").get("rows", [])],
+            "spark_ontime": lambda: [r["value"] for r in chart_context.metric_data("ontime").get("rows", [])],
+            "spark_assess": lambda: [r["value"] for r in chart_context.metric_data("assess").get("rows", [])],
+            "spark_score": lambda: [r["value"] for r in chart_context.metric_data("score").get("rows", [])],
+        },
+        max_workers=4,
+    )
+
+    current = done["current"]
+    previous = done["previous"]
+    trends = done["trends"]
+    health = done["health"]
+    scores = done["scores"]
+    total_students_count = done["total_students_count"]
+    risk_students_count = done["risk_students_count"]
+    feedback_stats = done["feedback_stats"]
+    prior_feedback = done["prior_feedback"]
+    ops_now = done["ops_now"]
+    ops_prev = done["ops_prev"]
+    spark_map = {
+        "attendance": done["spark_att"],
+        "delivery": done["spark_ontime"],
+        "completion": done["spark_assess"],
+        "score": done["spark_score"],
+    }
+
+    result = cards(current)
+    old = {c["key"]: c for c in cards(previous)}
+    for c in result:
+        prior = old[c["key"]]["value"]
+        c["delta"] = round(c["value"] - prior, 1) if c["value"] is not None and prior is not None else None
 
     feedback_avg = (
         float(feedback_stats["avg_rating"])
@@ -690,110 +856,6 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
         if feedback_avg is not None and prior_avg is not None
         else None
     )
-
-    has_scope = any((f.batch_id, f.specialization_id, f.semester_id, f.graduation_year_id))
-
-    def operational_kpis(param_map):
-        approvals = one(
-            f"""WITH scoped_batches AS ({BATCH_SCOPE})
-            SELECT
-              count(*) AS total_pending,
-              count(*) FILTER (WHERE a.due_at IS NOT NULL AND a.due_at < now()) AS overdue_pending
-            FROM assignments a
-            WHERE coalesce(a.approval_status, 'pending') = 'pending'
-              AND a.batch_id IN (SELECT id FROM scoped_batches)
-              AND coalesce(a.created_at, a.due_at)::date >= %(from_date)s::date
-              AND coalesce(a.created_at, a.due_at)::date < %(to_date)s::date + 1
-            """,
-            param_map,
-        )
-        def student_scope(col):
-            if not has_scope:
-                return "TRUE"
-            return f"EXISTS (SELECT 1 FROM student_batches sb WHERE sb.student_id = {col} AND sb.batch_id IN (SELECT id FROM scoped_batches))"
-
-        concerns_row = one(
-            f"""WITH scoped_batches AS ({BATCH_SCOPE})
-            SELECT
-              count(*) AS open_concerns,
-              count(*) FILTER (WHERE c.created_at < now() - interval '7 days') AS aging_concerns
-            FROM concerns c
-            WHERE lower(coalesce(c.status::text, 'submitted')) NOT IN ('resolved', 'closed')
-              AND c.created_at::date >= %(from_date)s::date
-              AND c.created_at::date < %(to_date)s::date + 1
-              AND {student_scope('c.student_id')}
-            """,
-            param_map,
-        )
-        callbacks_row = one(
-            f"""WITH scoped_batches AS ({BATCH_SCOPE})
-            SELECT
-              count(*) AS open_callbacks,
-              count(*) FILTER (WHERE cr.created_at < now() - interval '48 hours') AS aging_callbacks
-            FROM callback_requests cr
-            WHERE lower(coalesce(cr.status::text, 'pending')) NOT IN ('resolved', 'closed', 'completed')
-              AND cr.created_at::date >= %(from_date)s::date
-              AND cr.created_at::date < %(to_date)s::date + 1
-              AND {student_scope('cr.student_id')}
-            """,
-            param_map,
-        )
-        dq_row = one(
-            f"""WITH scoped_batches AS ({BATCH_SCOPE})
-            SELECT
-              (
-                SELECT count(*)
-                FROM class_sessions cs
-                JOIN batch_semesters bs ON bs.id = cs.batch_semester_id
-                JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
-                WHERE cs.status = 'completed'
-                  AND NOT EXISTS (SELECT 1 FROM live_sessions ls WHERE ls.class_session_id = cs.id AND ls.actual_start IS NOT NULL)
-                  AND bs.batch_id IN (SELECT id FROM scoped_batches)
-                  AND (%(semester_id)s::uuid IS NULL OR yss.semester_id = %(semester_id)s)
-                  AND (%(mentor_id)s::uuid IS NULL OR cs.faculty_id = %(mentor_id)s)
-                  AND cs.scheduled_start::date >= %(from_date)s::date
-                  AND cs.scheduled_start::date < %(to_date)s::date + 1
-              ) AS missing_start,
-              (
-                SELECT count(*)
-                FROM examination_results r
-                JOIN examinations e ON e.id = r.examination_id
-                JOIN batch_semesters bs ON bs.id = e.batch_semester_id
-                JOIN year_specialization_semesters yss ON yss.id = bs.year_specialization_semester_id
-                WHERE (r.student_id IS NULL OR r.match_status <> 'matched')
-                  AND bs.batch_id IN (SELECT id FROM scoped_batches)
-                  AND (%(semester_id)s::uuid IS NULL OR yss.semester_id = %(semester_id)s)
-                  AND (%(mentor_id)s::uuid IS NULL OR e.faculty = %(mentor_id)s)
-                  AND e.date >= %(from_date)s::date
-                  AND e.date < %(to_date)s::date + 1
-              ) AS unmatched_results
-            """,
-            param_map,
-        )
-        pending_total = int(approvals["total_pending"])
-        pending_overdue = int(approvals["overdue_pending"])
-        open_concerns = int(concerns_row["open_concerns"])
-        aging_concerns = int(concerns_row["aging_concerns"])
-        open_callbacks = int(callbacks_row["open_callbacks"])
-        aging_callbacks = int(callbacks_row["aging_callbacks"])
-        missing_start = int(dq_row["missing_start"])
-        unmatched_results = int(dq_row["unmatched_results"])
-        return {
-            "tasks": pending_total,
-            "tasks_overdue": pending_overdue,
-            "issues": open_concerns + open_callbacks,
-            "open_concerns": open_concerns,
-            "open_callbacks": open_callbacks,
-            "breach": aging_callbacks + aging_concerns,
-            "aging_callbacks": aging_callbacks,
-            "aging_concerns": aging_concerns,
-            "comp": missing_start + unmatched_results,
-            "missing_start": missing_start,
-            "unmatched_results": unmatched_results,
-        }
-
-    ops_now = operational_kpis(p)
-    ops_prev = operational_kpis(p_prev)
 
     extras = [
         (
@@ -923,15 +985,9 @@ def dashboard(f: Filters = Depends(filters), user=Depends(current_user)):
                 else "No data or audit exceptions"
             )
         result.append(extra_kpi)
-    from .chart_data import ChartContext
-
-    chart_context = ChartContext(f, user)
     for card in result:
-        metric = {"attendance": "att", "delivery": "ontime", "completion": "assess", "score": "score"}.get(
-            card["key"]
-        )
-        if metric:
-            card["spark"] = [r["value"] for r in chart_context.metric_data(metric).get("rows", [])]
+        if card["key"] in spark_map:
+            card["spark"] = spark_map[card["key"]]
     return {
         "kpis": result,
         "trends": trends,

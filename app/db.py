@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 from psycopg.rows import dict_row
@@ -19,10 +20,9 @@ def start_pool():
     pool = ConnectionPool(
         settings().database_url,
         min_size=1,
-        max_size=5,
+        max_size=6,
         timeout=10,
         max_idle=60,
-        check=ConnectionPool.check_connection,
         configure=_configure_app_connection,
         kwargs={"row_factory": dict_row},
         open=True,
@@ -33,10 +33,9 @@ def start_pool():
             source_pool = ConnectionPool(
                 settings().source_database_url,
                 min_size=1,
-                max_size=5,
+                max_size=12,
                 timeout=10,
                 max_idle=60,
-                check=ConnectionPool.check_connection,
                 kwargs={
                     "row_factory": dict_row,
                     "options": (
@@ -84,3 +83,15 @@ def query(sql, params=None):
 def one(sql, params=None):
     rows = query(sql, params)
     return rows[0] if rows else None
+
+
+def run_parallel(tasks, max_workers: int = 4):
+    """Execute independent read tasks concurrently on a bounded pool."""
+    if not tasks:
+        return {}
+    if len(tasks) == 1:
+        k, fn = next(iter(tasks.items()))
+        return {k: fn()}
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(tasks))) as ex:
+        futures = {k: ex.submit(fn) for k, fn in tasks.items()}
+        return {k: fut.result() for k, fut in futures.items()}
