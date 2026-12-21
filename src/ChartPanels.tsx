@@ -416,12 +416,13 @@ function Plot({chart,onSelect,filters}:{chart:Chart;onSelect:(row:Point)=>void;f
   }
   if(type==='pie'){
     const total=chart.rows.reduce((sum,r)=>sum+(number(r.value)??0),0);
+    const bluePalette=['#2563eb','#38bdf8','#60a5fa','#1d4ed8','#93c5fd','#0284c7'];
     const sliceColor=(name:string,idx:number)=>{
       const lower=name.toLowerCase();
-      if(lower.includes('on-time')||lower.includes('present')||lower.includes('completed'))return '#16a34a';
-      if(lower.includes('late')||lower.includes('delay')||lower.includes('pending'))return '#f59e0b';
-      if(lower.includes('unsubmitted')||lower.includes('absent')||lower.includes('missed'))return '#e0564c';
-      return palette[idx%palette.length];
+      if(lower.includes('on-time')||lower.includes('present')||lower.includes('completed'))return '#38bdf8';
+      if(lower.includes('late')||lower.includes('delay')||lower.includes('pending'))return '#93c5fd';
+      if(lower.includes('unsubmitted')||lower.includes('absent')||lower.includes('missed'))return '#2563eb';
+      return bluePalette[idx%bluePalette.length];
     };
     const pieData=chart.rows.map((r,i)=>({
       ...r,
