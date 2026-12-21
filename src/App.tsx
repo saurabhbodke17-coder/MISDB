@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, ChevronDown, ChevronLeft, CircleHelp, Database, Filter, FilterX, LoaderCircle, LogOut, Menu, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { api, display, initialFilters, istRange, queryString } from './api';
@@ -8,14 +8,15 @@ import { CreateTicket, CreateWork, DetailDrawer, Dialog, SettingsDialog } from '
 import { Register } from './Register';
 import { ChartPanels } from './ChartPanels';
 import type { Chart } from './ChartPanels';
-import { CalendarBoard } from './CalendarBoard';
 import { modules } from './modules';
 import type { Module } from './modules';
 import polarisLogo from './Polaris.png';
-import { AIAssistant } from './AIAssistant';
-import { StudentsAtRiskView } from './StudentsAtRiskView';
-import { ConflictsView } from './ConflictsView';
-import { AcademicPerformanceView } from './AcademicPerformanceView';
+
+const CalendarBoard = lazy(() => import('./CalendarBoard').then(m => ({ default: m.CalendarBoard })));
+const AIAssistant = lazy(() => import('./AIAssistant').then(m => ({ default: m.AIAssistant })));
+const StudentsAtRiskView = lazy(() => import('./StudentsAtRiskView').then(m => ({ default: m.StudentsAtRiskView })));
+const ConflictsView = lazy(() => import('./ConflictsView').then(m => ({ default: m.ConflictsView })));
+const AcademicPerformanceView = lazy(() => import('./AcademicPerformanceView').then(m => ({ default: m.AcademicPerformanceView })));
 
 declare global {
   interface Window {
@@ -178,16 +179,16 @@ function Login({ onLogin }: { onLogin: () => void }) {
   </main>;
 }
 
-function DashboardView({ data, filters, onGo, onBatch: _onBatch, onDate }: { data: Dashboard; filters: Filters; onGo: (id: string, tabId?: string) => void; onBatch: (id: string) => void; onDate: (date: string) => void }) {
+function DashboardView({ data, isPending, error, onRetry, filters, queryFilters, onGo, onBatch: _onBatch, onDate }: { data?: Dashboard; isPending: boolean; error: Error | null; onRetry: () => void; filters: Filters; queryFilters: Filters & { source_range?: string }; onGo: (id: string, tabId?: string) => void; onBatch: (id: string) => void; onDate: (date: string) => void }) {
   const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<Row[]>('/notifications') });
   const isSingleDay = Boolean(filters.from_date && filters.to_date && filters.from_date === filters.to_date);
   const [userGranularity, setUserGranularity] = useState<string | null>(null);
   const granularity = userGranularity ?? (isSingleDay ? 'daily' : 'weekly');
   const [breakdown, setBreakdown] = useState('institution');
   return <>
-    <div className="kpi-grid">{data.kpis.map(k => <KpiCard key={k.key} kpi={k} onClick={() => onGo(k.module, k.tab)} />)}</div>
+    {isPending ? <Loading /> : error ? <ErrorState error={error} retry={onRetry} /> : data && <div className="kpi-grid">{data.kpis.map(k => <KpiCard key={k.key} kpi={k} onClick={() => onGo(k.module, k.tab)} />)}</div>}
     <div className="chart-controls"><span>Attendance interval</span><select aria-label="Overview attendance interval" value={granularity} onChange={e => setUserGranularity(e.target.value)}><option value="daily">Daily</option><option value="weekly">Weekly</option></select><select aria-label="Attendance series" value={breakdown} onChange={e => setBreakdown(e.target.value)}><option value="institution">Institution-wide</option><option value="batch">By batch</option></select></div>
-    <ChartPanels view="command" tab="overview" filters={filters} granularity={granularity} breakdown={breakdown} onSelect={(chart, point) => { if (typeof point.name === 'string' && /^\d{4}-\d{2}-\d{2}/.test(point.name)) onDate(point.name.slice(0, 10)); else onGo(chart.source === 'support' ? 'experience' : 'trends'); }} />
+    <ChartPanels view="command" tab="overview" filters={queryFilters} granularity={granularity} breakdown={breakdown} onSelect={(chart, point) => { if (typeof point.name === 'string' && /^\d{4}-\d{2}-\d{2}/.test(point.name)) onDate(point.name.slice(0, 10)); else onGo(chart.source === 'support' ? 'experience' : 'trends'); }} />
     <Card title="Upcoming Operational Milestones · Next 7 Days" subtitle="Action items and deliverables due within seven days" action={<button className="icon-button" onClick={() => onGo('actions')} aria-label="Open action center"><ChevronDown size={16} /></button>}>
       {notifications.data?.length ? <div className="priority-list">{notifications.data.slice(0, 5).map(n => <button key={n.id} onClick={() => onGo('actions')}><span className="priority-date">{display(n.due_date)}</span><strong>{String(n.title)}</strong><Badge value={n.severity} /></button>)}</div> : <Empty title="Upcoming action data unavailable" message="Production has no mapped institutional action register with owners and deadlines." />}
     </Card>
@@ -213,11 +214,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [tab, setTab] = useState(() => parseHash(location.hash).tab);
 
   // Draft filters: what is currently chosen in the filter dropdowns/inputs
-  const [draftFilters, setDraftFilters] = useState<Filters>(initialFilters);
+  const [draftFilters, setDraftFilters] = useState<Filters>(() => ({ ...initialFilters(), from_date: '', to_date: '' }));
   const [draftRange, setDraftRange] = useState('source');
 
   // Applied filters: what queries, charts, and tables are actively filtered by
-  const [appliedFilters, setAppliedFilters] = useState<Filters>(initialFilters);
+  const [appliedFilters, setAppliedFilters] = useState<Filters>(() => ({ ...initialFilters(), from_date: '', to_date: '' }));
   const [appliedRange, setAppliedRange] = useState('source');
 
   const [sourceRangeApplied, setSourceRangeApplied] = useState(false);
@@ -239,7 +240,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const selected = modules.find(m => m.id === view) ?? modules[0];
   const selectedTab = selected.tabs[tab] || selected.tabs[0];
 
-  const options = useQuery({ queryKey: ['options'], queryFn: () => api<Options>('/filters') });
+  const options = useQuery({ queryKey: ['options'], queryFn: () => api<Options>('/filters'), staleTime: 5 * 60_000 });
   useEffect(() => {
     if (options.data && !sourceRangeApplied) {
       const dates = {
@@ -252,9 +253,16 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     }
   }, [options.data, sourceRangeApplied]);
 
-  const dashboard = useQuery({ queryKey: ['dashboard', appliedFilters], queryFn: () => api<Dashboard>(`/dashboard?${queryString(appliedFilters)}`), enabled: sourceRangeApplied });
-  const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<Row[]>('/notifications') });
-  const coverage = useQuery({ queryKey: ['coverage'], queryFn: () => api<{ source: string; snapshot: string; available: string[]; missing: string[]; workflows: string; freshness: Record<string, string | null> }>('/coverage') });
+  const queryFilters = useMemo(
+    () => (appliedRange === 'source'
+      ? { ...appliedFilters, from_date: '', to_date: '', source_range: 'true' }
+      : appliedFilters),
+    [appliedRange, appliedFilters]
+  );
+
+  const dashboard = useQuery({ queryKey: ['dashboard', queryFilters], queryFn: () => api<Dashboard>(`/dashboard?${queryString(queryFilters)}`) });
+  const notifications = useQuery({ queryKey: ['notifications'], queryFn: () => api<Row[]>('/notifications'), staleTime: 5 * 60_000 });
+  const coverage = useQuery({ queryKey: ['coverage'], queryFn: () => api<{ source: string; snapshot: string; available: string[]; missing: string[]; workflows: string; freshness: Record<string, string | null> }>('/coverage'), enabled: coverageOpen });
   const searchResult = useQuery({ queryKey: ['search', searchTerm], queryFn: () => api<{ id: string; title: string; source: string; type: string }[]>(`/search?q=${encodeURIComponent(searchTerm)}`), enabled: searchTerm.length >= 2 });
 
   useEffect(() => {
@@ -543,10 +551,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                 isLoadingData
                   ? 'Applying filters…'
                   : isCustomIncomplete
-                  ? 'Select both start and end dates to apply'
-                  : hasPendingChanges
-                  ? 'Apply selected filters'
-                  : 'Filters are applied. Click to re-apply / refresh.'
+                    ? 'Select both start and end dates to apply'
+                    : hasPendingChanges
+                      ? 'Apply selected filters'
+                      : 'Filters are applied. Click to re-apply / refresh.'
               }
               aria-label="Apply filters"
             >
@@ -592,42 +600,44 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             </div>
             <div className="page-actions">
               <button className="button" onClick={() => { syncPresetRange(appliedRange, 'both'); void client.invalidateQueries(); setToast('Refreshing database records…'); }}><RefreshCw size={14} /> Refresh</button>
-              {user.role !== 'viewer' && coverage.data?.snapshot !== 'Live read-only' && (selected.kind || view === 'tickets') && <button className="button primary" onClick={() => view === 'tickets' ? setTicket(true) : setCreate({ kind: selected.kind!, source: view })}><Plus size={15} /> New {view === 'tickets' ? 'ticket' : selected.kind}</button>}
+              {user.role !== 'viewer' && (options.data?.snapshot ?? coverage.data?.snapshot) !== 'Live read-only' && (selected.kind || view === 'tickets') && <button className="button primary" onClick={() => view === 'tickets' ? setTicket(true) : setCreate({ kind: selected.kind!, source: view })}><Plus size={15} /> New {view === 'tickets' ? 'ticket' : selected.kind}</button>}
             </div>
           </div>
           <div className="context-line">
-            <span><i className="blue-dot" /> {appliedRange === 'today' ? `${display(appliedFilters.from_date)} · Today (IST)` : `${display(appliedFilters.from_date)} – ${display(appliedFilters.to_date)}`}</span>
-            <span>Source: {coverage.data?.source ?? 'Production database'} · {coverage.data?.snapshot ?? 'Loading'}</span>
+            <span><i className="blue-dot" /> {appliedRange === 'today' ? `${display(appliedFilters.from_date)} · Today (IST)` : appliedFilters.from_date && appliedFilters.to_date ? `${display(appliedFilters.from_date)} – ${display(appliedFilters.to_date)}` : 'All available dates'}</span>
+            <span>Source: {options.data?.source ?? coverage.data?.source ?? 'Production database'} · {options.data?.snapshot ?? coverage.data?.snapshot ?? 'Loading'}</span>
             <button onClick={() => setCoverageOpen(true)}><CircleHelp size={13} /> Data coverage</button>
           </div>
           {options.error && <ErrorState error={options.error} retry={() => void options.refetch()} />}
           {view === 'command' ? (
-            dashboard.isPending ? <Loading /> : dashboard.error ? <ErrorState error={dashboard.error} retry={() => void dashboard.refetch()} /> : dashboard.data && (
-              <DashboardView
-                data={dashboard.data}
-                filters={appliedFilters}
-                onGo={go}
-                onBatch={id => {
-                  const updated = { ...appliedFilters, batch_id: id };
-                  setDraftFilters(updated);
-                  setAppliedFilters(updated);
-                }}
-                onDate={d => {
-                  const updated = { ...appliedFilters, from_date: d, to_date: d };
-                  setDraftFilters(updated);
-                  setDraftRange('custom');
-                  setAppliedFilters(updated);
-                  setAppliedRange('custom');
-                  go('attendance');
-                }}
-              />
-            )
+            <DashboardView
+              data={dashboard.data}
+              isPending={dashboard.isPending}
+              error={dashboard.error}
+              onRetry={() => void dashboard.refetch()}
+              filters={appliedFilters}
+              queryFilters={queryFilters}
+              onGo={go}
+              onBatch={id => {
+                const updated = { ...appliedFilters, batch_id: id };
+                setDraftFilters(updated);
+                setAppliedFilters(updated);
+              }}
+              onDate={d => {
+                const updated = { ...appliedFilters, from_date: d, to_date: d };
+                setDraftFilters(updated);
+                setDraftRange('custom');
+                setAppliedFilters(updated);
+                setAppliedRange('custom');
+                go('attendance');
+              }}
+            />
           ) : (
             <ModuleView
               module={selected}
               selectedTab={tab}
               setTab={setTab}
-              filters={appliedFilters}
+              filters={queryFilters}
               options={options.data}
               dashboard={dashboard.data}
               openRecord={openRecord}
@@ -655,14 +665,14 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       {settingsOpen && <SettingsDialog user={user} onClose={() => setSettingsOpen(false)} onSaved={saved} />}
       {coverageOpen && <Dialog title="Data coverage & definitions" onClose={() => setCoverageOpen(false)}>{coverage.isPending ? <Loading /> : coverage.error ? <ErrorState error={coverage.error} /> : coverage.data && <><p className="source-note">{coverage.data.source} · {coverage.data.snapshot}</p><h3>Latest source dates</h3><ul className="coverage-list">{Object.entries(coverage.data.freshness ?? {}).map(([key, value]) => <li key={key}>{key.replaceAll('_', ' ')}: {display(value)}</li>)}</ul><p className="muted">A live connection does not guarantee recent attendance entries. Scheduled sessions and assignment deadlines can be in the future.</p><h3>Available sources</h3><ul className="coverage-list">{coverage.data.available.map(x => <li key={x}>{x}</li>)}</ul><h3>Missing source evidence</h3><ul className="coverage-list missing">{coverage.data.missing.map(x => <li key={x}>{x}</li>)}</ul><p>{coverage.data.workflows}</p><h3>KPI definitions</h3>{dashboard.data?.kpis.map(k => <div className="definition" key={k.key}><strong>{k.label}</strong><p>{k.definition}</p></div>)}</>}</Dialog>}
       {notifOpen && <Dialog title="Upcoming & overdue work" onClose={() => setNotifOpen(false)}>{notifications.isPending ? <Loading /> : notifications.error ? <ErrorState error={notifications.error} /> : notifications.data?.length ? <div className="priority-list">{notifications.data.map(n => <button key={n.id} onClick={() => { go('actions'); setNotifOpen(false); }}><Badge value={n.severity} /><strong>{String(n.title)}</strong><span>Due {display(n.due_date)}</span></button>)}</div> : <Empty title="No urgent work assigned" message="Open work due within seven days will appear here." />}</Dialog>}
-      {aiOpen && <AIAssistant filters={appliedFilters} user={user} onClose={() => setAiOpen(false)} />}
+      {aiOpen && <Suspense fallback={null}><AIAssistant filters={queryFilters} user={user} onClose={() => setAiOpen(false)} /></Suspense>}
     </div>
   );
 }
 
-function ModuleView({module,selectedTab,setTab,filters,options,dashboard,openRecord,setToast,user,onHeatSelect}: {module:Module;selectedTab:number;setTab:(i:number)=>void;filters:Filters;options?:Options;dashboard?:Dashboard;openRecord:(s:string,r:Row)=>void;setToast:(s:string)=>void;user?:User;onHeatSelect:(batch:string,date:string)=>void}) {
-  const tab=module.tabs[selectedTab]||module.tabs[0];
-  const [metric,setMetric]=useState('feedback');const [granularity,setGranularity]=useState('weekly');const [selection,setSelection]=useState('');const [breakdown,setBreakdown]=useState('institution');
+function ModuleView({ module, selectedTab, setTab, filters, options, dashboard, openRecord, setToast, user, onHeatSelect }: { module: Module; selectedTab: number; setTab: (i: number) => void; filters: Filters; options?: Options; dashboard?: Dashboard; openRecord: (s: string, r: Row) => void; setToast: (s: string) => void; user?: User; onHeatSelect: (batch: string, date: string) => void }) {
+  const tab = module.tabs[selectedTab] || module.tabs[0];
+  const [metric, setMetric] = useState('feedback'); const [granularity, setGranularity] = useState('weekly'); const [selection, setSelection] = useState(''); const [breakdown, setBreakdown] = useState('institution');
 
   const [trendsCohort, setTrendsCohort] = useState(filters.graduation_year_id || '');
   const [trendsSemester, setTrendsSemester] = useState(filters.semester_id || '');
@@ -719,11 +729,11 @@ function ModuleView({module,selectedTab,setTab,filters,options,dashboard,openRec
 
   const hasTrendsLocalFilters = Boolean(trendsCohort || trendsSemester || trendsBatch);
 
-  const internshipSummary=useQuery({queryKey:['internship-summary',filters],queryFn:()=>api<{active_students:number;dropped_students:number;batches:number;sessions:number;completed_sessions:number;completion_rate:number|null;telemetry_coverage:number|null;on_time_rate:number|null}>(`/internship-summary?${queryString(filters)}`),enabled:module.id==='internship'});
-  useEffect(()=>setSelection(''),[module.id,tab?.id,effectiveFilters]);
-  const trendSources:Record<string,string>={feedback:'mentor_feedback',att:'attendance',ontime:'sessions',missed:'sessions',assess:'assignments',score:'results',slaIssue:'support',taskOn:'tasks'};
-  const source=module.id==='trends'?trendSources[metric]:tab?.source;
-  function selectChart(chart:Chart,point:Record<string,unknown>){
+  const internshipSummary = useQuery({ queryKey: ['internship-summary', filters], queryFn: () => api<{ active_students: number; dropped_students: number; batches: number; sessions: number; completed_sessions: number; completion_rate: number | null; telemetry_coverage: number | null; on_time_rate: number | null }>(`/internship-summary?${queryString(filters)}`), enabled: module.id === 'internship' });
+  useEffect(() => setSelection(''), [module.id, tab?.id, effectiveFilters]);
+  const trendSources: Record<string, string> = { feedback: 'mentor_feedback', att: 'attendance', ontime: 'sessions', missed: 'sessions', assess: 'assignments', score: 'results', slaIssue: 'support', taskOn: 'tasks' };
+  const source = module.id === 'trends' ? trendSources[metric] : tab?.source;
+  function selectChart(chart: Chart, point: Record<string, unknown>) {
     const targetSource = String(point.source || (chart.id === 'attendance-2' || chart.render_as === 'class_absences' ? 'sessions' : chart.source || ''));
     if (point.id && targetSource) { openRecord(targetSource, { ...point, id: String(point.id) }); return; }
     if (point.batch_id && point.date) { onHeatSelect(String(point.batch_id), String(point.date)); return; }
@@ -736,17 +746,17 @@ function ModuleView({module,selectedTab,setTab,filters,options,dashboard,openRec
   const hideAcademicKpis = module.id === 'attendance' && (tab?.id === 'overall' || tab?.id === 'risk');
 
   return <>
-    {isAcademic && !hideAcademicKpis && dashboard && <div className="compact-metrics">{dashboard.kpis.filter(k=>['attendance','delivery','completion','score'].includes(k.key)).map(k=><div key={k.key}><span>{k.label}</span><strong>{k.value==null?'—':`${k.value}%`}</strong></div>)}</div>}
-    {module.id==='internship'&&internshipSummary.data&&<div className="compact-metrics"><div><span>Active Interns</span><strong>{internshipSummary.data.active_students}</strong></div><div><span>Dropped Interns</span><strong>{internshipSummary.data.dropped_students}</strong></div><div><span>Active Batches</span><strong>{internshipSummary.data.batches}</strong></div><div><span>Scheduled Classes</span><strong>{internshipSummary.data.sessions}</strong></div><div><span>Class Completion Rate</span><strong>{internshipSummary.data.completion_rate==null?'—':`${internshipSummary.data.completion_rate}%`}</strong></div><div><span>On-Time Start Rate</span><strong>{internshipSummary.data.on_time_rate==null?'—':`${internshipSummary.data.on_time_rate}%`}</strong></div></div>}
-    {module.id==='internship'&&internshipSummary.error&&<ErrorState error={internshipSummary.error} retry={()=>void internshipSummary.refetch()}/>}
-    <div className="tabs" role="tablist" aria-label={`${module.name} views`}>{module.tabs.map((t,i)=><button key={t.label} role="tab" aria-selected={i===selectedTab} className={i===selectedTab?'active':''} onClick={()=>setTab(i)}>{t.label}</button>)}</div>
-    {module.id==='trends'&&(
+    {isAcademic && !hideAcademicKpis && dashboard && <div className="compact-metrics">{dashboard.kpis.filter(k => ['attendance', 'delivery', 'completion', 'score'].includes(k.key)).map(k => <div key={k.key}><span>{k.label}</span><strong>{k.value == null ? '—' : `${k.value}%`}</strong></div>)}</div>}
+    {module.id === 'internship' && internshipSummary.data && <div className="compact-metrics"><div><span>Active Interns</span><strong>{internshipSummary.data.active_students}</strong></div><div><span>Dropped Interns</span><strong>{internshipSummary.data.dropped_students}</strong></div><div><span>Active Batches</span><strong>{internshipSummary.data.batches}</strong></div><div><span>Scheduled Classes</span><strong>{internshipSummary.data.sessions}</strong></div><div><span>Class Completion Rate</span><strong>{internshipSummary.data.completion_rate == null ? '—' : `${internshipSummary.data.completion_rate}%`}</strong></div><div><span>On-Time Start Rate</span><strong>{internshipSummary.data.on_time_rate == null ? '—' : `${internshipSummary.data.on_time_rate}%`}</strong></div></div>}
+    {module.id === 'internship' && internshipSummary.error && <ErrorState error={internshipSummary.error} retry={() => void internshipSummary.refetch()} />}
+    <div className="tabs" role="tablist" aria-label={`${module.name} views`}>{module.tabs.map((t, i) => <button key={t.label} role="tab" aria-selected={i === selectedTab} className={i === selectedTab ? 'active' : ''} onClick={() => setTab(i)}>{t.label}</button>)}</div>
+    {module.id === 'trends' && (
       <div className="chart-controls">
-        <label>Metric <select value={metric} onChange={e=>setMetric(e.target.value)}>{Object.entries({feedback:'Mentor feedback rating',att:'Attendance',ontime:'On-time class delivery',missed:'Missed-class rate',assess:'Assessment completion',score:'Average score',slaIssue:'Issue SLA compliance',taskOn:'On-time task completion'}).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-        <label>Interval <select value={granularity} onChange={e=>setGranularity(e.target.value)}>{['daily','weekly','monthly','semester'].map(g=><option key={g}>{g}</option>)}</select></label>
-        <label>Cohort <select value={trendsCohort} onChange={e=>handleCohortChange(e.target.value)}><option value="">All cohorts</option>{options?.years?.map(y=><option key={y.id} value={y.id}>{y.name}</option>)}</select></label>
-        <label>Semester <select value={trendsSemester} onChange={e=>handleSemesterChange(e.target.value)}><option value="">All semesters</option>{options?.semesters?.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <label>Batch <select value={trendsBatch} onChange={e=>setTrendsBatch(e.target.value)}><option value="">All batches</option>{trendsBatches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+        <label>Metric <select value={metric} onChange={e => setMetric(e.target.value)}>{Object.entries({ feedback: 'Mentor feedback rating', att: 'Attendance', ontime: 'On-time class delivery', missed: 'Missed-class rate', assess: 'Assessment completion', score: 'Average score', slaIssue: 'Issue SLA compliance', taskOn: 'On-time task completion' }).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+        <label>Interval <select value={granularity} onChange={e => setGranularity(e.target.value)}>{['daily', 'weekly', 'monthly', 'semester'].map(g => <option key={g}>{g}</option>)}</select></label>
+        <label>Cohort <select value={trendsCohort} onChange={e => handleCohortChange(e.target.value)}><option value="">All cohorts</option>{options?.years?.map(y => <option key={y.id} value={y.id}>{y.name}</option>)}</select></label>
+        <label>Semester <select value={trendsSemester} onChange={e => handleSemesterChange(e.target.value)}><option value="">All semesters</option>{options?.semesters?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label>Batch <select value={trendsBatch} onChange={e => setTrendsBatch(e.target.value)}><option value="">All batches</option>{trendsBatches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         {hasTrendsLocalFilters && (
           <button
             type="button"
@@ -763,20 +773,20 @@ function ModuleView({module,selectedTab,setTab,filters,options,dashboard,openRec
         )}
       </div>
     )}
-    {module.id==='calendar'&&tab?.id==='calendar'&&<CalendarBoard filters={filters} onOpen={openRecord}/>}
+    {module.id==='calendar'&&tab?.id==='calendar'&&<Suspense fallback={<Loading/>}><CalendarBoard filters={filters} onOpen={openRecord}/></Suspense>}
     {module.id==='calendar'&&tab?.id==='conflicts' ? (
-      <ConflictsView filters={filters} onOpen={openRecord} setToast={setToast} />
-    ) : module.id==='attendance'&&tab?.id==='risk' ? (
-      <StudentsAtRiskView filters={filters} onOpen={openRecord} setToast={setToast} />
-    ) : module.id==='academic' ? (
-      <AcademicPerformanceView filters={filters} activeTab={tab?.id || 'overview'} onOpen={openRecord} setToast={setToast} user={user} />
+      <Suspense fallback={<Loading/>}><ConflictsView filters={filters} onOpen={openRecord} setToast={setToast} /></Suspense>
+    ) : module.id === 'attendance' && tab?.id === 'risk' ? (
+      <Suspense fallback={<Loading/>}><StudentsAtRiskView filters={filters} onOpen={openRecord} setToast={setToast} /></Suspense>
+    ) : module.id === 'academic' ? (
+      <Suspense fallback={<Loading/>}><AcademicPerformanceView filters={filters} activeTab={tab?.id || 'overview'} onOpen={openRecord} setToast={setToast} user={user} /></Suspense>
     ) : (
       <>
-        {module.id==='attendance'&&['daily','weekly'].includes(tab?.id||'')&&<div className="chart-controls"><label>Attendance series <select value={breakdown} onChange={e=>setBreakdown(e.target.value)}><option value="institution">Institution-wide</option><option value="batch">By batch</option></select></label></div>}
-        <ChartPanels view={module.id} tab={tab?.id||'overview'} filters={effectiveFilters} metric={metric} granularity={granularity} breakdown={breakdown} onSelect={selectChart}/>
-        {tab?.id==='rules'&&<Card title="Exception & risk rules"><div className="rules-panel"><h3>Evidence-based checks</h3><p>Completed classes without actual start timestamps and unmatched examination results are flagged from the source records.</p><p>Student risk currently uses one rule: recorded attendance below 40% is High Risk. Attendance at or above 40% is No Risk. Missing attendance remains unclassified as No attendance evidence and does not create an assumed risk.</p></div></Card>}
-        {selection&&<div className="selection-chip">Chart selection: {selection}<button onClick={()=>setSelection('')}>Clear ×</button></div>}
-        {source?<Register key={`${module.id}-${tab?.id}-${source}`} source={source} filters={effectiveFilters} onOpen={openRecord} onError={setToast} showCharts={false} externalSearch={selection} preset={`${module.id}:${tab?.id}`}/>:tab?.missing&&<Card title={tab.label}><Empty title="Additional source data required" message={tab.missing}/></Card>}
+        {module.id === 'attendance' && ['daily', 'weekly'].includes(tab?.id || '') && <div className="chart-controls"><label>Attendance series <select value={breakdown} onChange={e => setBreakdown(e.target.value)}><option value="institution">Institution-wide</option><option value="batch">By batch</option></select></label></div>}
+        <ChartPanels view={module.id} tab={tab?.id || 'overview'} filters={effectiveFilters} metric={metric} granularity={granularity} breakdown={breakdown} onSelect={selectChart} />
+        {tab?.id === 'rules' && <Card title="Exception & risk rules"><div className="rules-panel"><h3>Evidence-based checks</h3><p>Completed classes without actual start timestamps and unmatched examination results are flagged from the source records.</p><p>Student risk currently uses one rule: recorded attendance below 40% is High Risk. Attendance at or above 40% is No Risk. Missing attendance remains unclassified as No attendance evidence and does not create an assumed risk.</p></div></Card>}
+        {selection && <div className="selection-chip">Chart selection: {selection}<button onClick={() => setSelection('')}>Clear ×</button></div>}
+        {source ? <Register key={`${module.id}-${tab?.id}-${source}`} source={source} filters={effectiveFilters} onOpen={openRecord} onError={setToast} showCharts={false} externalSearch={selection} preset={`${module.id}:${tab?.id}`} /> : tab?.missing && <Card title={tab.label}><Empty title="Additional source data required" message={tab.missing} /></Card>}
       </>
     )}
   </>;
